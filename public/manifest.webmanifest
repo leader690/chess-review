@@ -1,1 +1,1 @@
-{"name":"Chess Review","short_name":"Chess Review","start_url":"/","display":"standalone","background_color":"#101411","theme_color":"#101411","description":"Chess game analysis with Stockfish","icons":[]}
+{"name":"Chess Review","short_name":"Chess Review","start_url":"/","scope":"/","display":"standalone","background_color":"#101411","theme_color":"#101411","description":"Chess game analysis with Stockfish","icons":[{"src":"/chess.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}
