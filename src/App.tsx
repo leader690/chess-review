@@ -14,6 +14,33 @@ function positions(pgn:string) {
  for(const san of sans){r.move(san);fens.push(r.fen());}
  return {fens,moves:sans};
 }
+function classifyMoves(pgn:string, sans:string[], scores:Score[]) {
+ const replay=new Chess();
+ return sans.map((san,i)=>{
+  const before=scores[i]?.cp??0;
+  const after=scores[i+1]?.cp??0;
+  const loss=Math.max(0,i%2===0?before-after:after-before);
+  const move=replay.move(san);
+  const opponent=move.color==="w"?"b":"w";
+  const uci=move.from+move.to+(move.promotion||"");
+  // Conservative "brilliant" heuristic: Stockfish's top move, negligible
+  // evaluation loss, and a non-pawn piece deliberately entering a square
+  // where enemy attackers outnumber friendly defenders.
+  const isSacrificial=move.piece!=="p"&&move.piece!=="k"&&
+   replay.isAttacked(move.to,opponent)&&
+   replay.attackers(move.to,opponent).length>replay.attackers(move.to,move.color).length;
+  if(isSacrificial&&scores[i]?.best===uci&&loss<=25)return "Brilliant";
+  if(loss<20)return "Best";
+  if(loss<50)return "Excellent";
+  if(loss<100)return "Good";
+  if(loss<180)return "Inaccuracy";
+  if(loss<300)return "Mistake";
+  return "Blunder";
+ });
+}
+function moveIcon(label:string) {
+ return ({Brilliant:"✦",Blunder:"‼",Mistake:"!",Inaccuracy:"?!"} as Record<string,string>)[label]||"";
+}
 function App(){
  const [username,setUsername]=useState(""); const [games,setGames]=useState<Game[]>([]);
  const [selected,setSelected]=useState<Game|null>(null); const [pgn,setPgn]=useState("");
@@ -86,10 +113,7 @@ function App(){
     all.push({...raw,cp:turn==="w"?raw.cp:-raw.cp});setScores([...all]);setProgress(Math.round((i+1)/gamePositions.fens.length*100));
    }
    if(!cancel.current&&all.length===gamePositions.fens.length){
-    setLabels(gamePositions.moves.map((_,i)=>{
-     const loss=Math.max(0,i%2===0?all[i].cp-all[i+1].cp:all[i+1].cp-all[i].cp);
-     return loss<20?"Best":loss<50?"Excellent":loss<100?"Good":loss<180?"Inaccuracy":loss<300?"Mistake":"Blunder";
-    }));
+    setLabels(classifyMoves(selected!.pgn,gamePositions.moves,all));
     setStatus("Review complete — "+all.length+" positions analyzed.");
    }else setStatus("Analysis stopped. Start again to rerun.");
   }catch(e){setError(e instanceof Error?e.message:"Stockfish failed.");setStatus("Analysis failed");}
@@ -109,7 +133,7 @@ function App(){
  <section className="workspace"><div className="panel"><div className="players"><b>{selected?.white||"White"}</b><span>vs</span><b>{selected?.black||"Black"}</b></div><div className="boardWrap"><div className="evalBar"><div style={{height:evalNow?Math.max(2,Math.min(98,50+evalNow.cp/80))+"%":"50%"}}/></div><div className="board">{board?board.flatMap((row,r)=>row.map((sq,c)=>{const light=(r+c)%2===0;const last=!!current&&(current.includes(String.fromCharCode(97+c)+(8-r)));return <div key={r+"-"+c} className={"square "+(light?"light":"dark")+(last?" last":"")}>{sq&&<span className={sq.color==="w"?"whitePiece":"blackPiece"}>{pieces[sq.color+sq.type]}</span>}{c===0&&<i>{8-r}</i>}{r===7&&<em>{String.fromCharCode(97+c)}</em>}</div>})):<div className="empty">Load a game to begin</div>}</div></div>
  <div className="controls"><button onClick={()=>setPly(0)}>⏮</button><button onClick={()=>setPly(Math.max(0,ply-1))}>←</button><span>{ply} / {moveNames.length}</span><button onClick={()=>setPly(Math.min(moveNames.length,ply+1))}>→</button><button onClick={()=>setPly(moveNames.length)}>⏭</button></div><p className="muted">{evalNow?"Evaluation: "+(evalNow.cp/100).toFixed(2):"Engine evaluation appears after analysis."}</p></div>
  <div className="panel"><h3>Game review</h3><div className="row"><label>Depth <select value={depth} onChange={e=>setDepth(Number(e.target.value))}><option value="10">10</option><option value="14">14</option><option value="18">18</option><option value="22">22</option><option value="26">26</option></select></label><button className="primary" disabled={!selected||busy} onClick={analyze}>Analyze game</button><button disabled={!busy} onClick={()=>{cancel.current=true;worker.current?.postMessage("stop");}}>Stop</button></div>{busy&&<div className="progress"><span style={{width:progress+"%"}}/></div>}
- <div className="moves">{moveNames.map((m,i)=><button key={i} className={ply===i+1?"active":""} onClick={()=>setPly(i+1)}>{Math.floor(i/2)+1}{i%2===0?".":"…"} {m} {labels[i]&&<small>{labels[i]}</small>}</button>)}</div>
+ <div className="moves">{moveNames.map((m,i)=><button key={i} className={ply===i+1?"active":""} onClick={()=>setPly(i+1)}>{Math.floor(i/2)+1}{i%2===0?".":"…"} {m} {labels[i]&&<span className={"moveBadge "+labels[i].toLowerCase()} title={labels[i]}>{moveIcon(labels[i])&&<i>{moveIcon(labels[i])}</i>}{labels[i]}</span>}</button>)}</div>
  {current&&<div className="details"><b>Move {Math.ceil(ply/2)}: {current}</b>{scores[ply-1]?.best&&<p>Engine best move: {scores[ply-1].best}</p>}{scores[ply-1]?.pv?.length>0&&<p className="muted">Line: {scores[ply-1].pv.slice(0,8).join(" ")}</p>}</div>}
  <p className="muted">Move labels are evaluation-loss estimates, not Chess.com proprietary classifications.</p></div></section>
  <section className="panel library"><div className="row"><h3>Game library ({games.length})</h3><input value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Search players or dates"/></div>{filtered.length?filtered.map(g=><button className="game" key={g.id} onClick={()=>{setSelected(g);setPgn(g.pgn);setPly(0);setScores([]);setLabels([]);}}><b>{g.white} vs {g.black}</b><span>{g.date} · {g.speed} · {g.result}</span></button>):<p className="muted">No games yet. Fetch a username or import PGN.</p>}</section>
