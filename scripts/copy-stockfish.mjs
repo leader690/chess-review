@@ -1,10 +1,9 @@
 import { mkdir, copyFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
-const require = createRequire(import.meta.url);
-const packageJson = require.resolve("stockfish/package.json");
-const source = join(dirname(packageJson), "bin");
-const target = "public/engine";
+import { join } from "node:path";
+const source = join(process.cwd(), "node_modules", "stockfish", "bin");
+const target = join(process.cwd(), "public", "engine");
 await mkdir(target, { recursive: true });
-for (const file of ["stockfish-19-lite-single.js", "stockfish-19-lite-single.wasm"]) await copyFile(join(source, file), join(target, file));
+for (const file of ["stockfish-19-lite-single.js", "stockfish-19-lite-single.wasm"]) {
+  await copyFile(join(source, file), join(target, file));
+}
 console.log("Copied Stockfish 19 lite single-threaded WASM engine.");
