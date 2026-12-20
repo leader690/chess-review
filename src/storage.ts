@@ -18,7 +18,7 @@ let database: Promise<IDBDatabase> | null = null;
 
 function openDatabase(): Promise<IDBDatabase> {
   if (database) return database;
-  database = new Promise((resolve, reject) => {
+  database = new Promise<IDBDatabase>((resolve, reject) => {
     if (typeof indexedDB === "undefined") {
       reject(new Error("IndexedDB is unavailable in this browser."));
       return;
@@ -36,7 +36,7 @@ function openDatabase(): Promise<IDBDatabase> {
     database = null;
     throw error;
   });
-  return database;
+  return database!;
 }
 
 function requestResult<T>(request: IDBRequest<T>): Promise<T> {
