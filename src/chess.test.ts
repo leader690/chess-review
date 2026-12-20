@@ -21,7 +21,8 @@ describe("chess rules and PGN", () => {
     const pgn = '[Event "Custom start"]\\n[SetUp "1"]\\n[FEN "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"]\\n[Result "*"]\\n\\n1. e4 *';
     const result = positions(pgn);
     expect(result.fens[0]).toContain("4P3");
-    expect(result.fens[1]).toContain("4P3".replace("4P3","8"));
+    expect(new Chess(result.fens[1]).get("e4")).toMatchObject({type:"p",color:"w"});
+    expect(new Chess(result.fens[1]).get("e2")).toBeNull();
     expect(result.moves).toEqual(["e4"]);
   });
   it("replays a legal opening and produces the expected position", () => {
