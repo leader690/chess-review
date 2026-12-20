@@ -115,7 +115,9 @@ function App(){
  const analyze=async()=>{
   if(!gamePositions)return;cancel.current=false;setBusy(true);setError("");setScores([]);setLabels([]);setProgress(0);
   try{
-   await ensureEngine();const all:Score[]=[];\n   let bookMoves:boolean[]=gamePositions.moves.map(()=>false);let openings:(Opening|null)[]=gamePositions.fens.map(()=>null);\n   try{setStatus("Loading ECO opening database…");const book=await getOpeningData();openings=gamePositions.fens.map(fen=>findOpening(book.data,fen,book.positions)||null);bookMoves=gamePositions.moves.map((_,i)=>!!openings[i+1]);setOpeningAtPly(openings);}catch{setStatus("Opening database unavailable; continuing engine analysis.");}
+   await ensureEngine();const all:Score[]=[];
+   let bookMoves:boolean[]=gamePositions.moves.map(()=>false);let openings:(Opening|null)[]=gamePositions.fens.map(()=>null);
+   try{setStatus("Loading ECO opening database…");const book=await getOpeningData();openings=gamePositions.fens.map(fen=>findOpening(book.data,fen,book.positions)||null);bookMoves=gamePositions.moves.map((_,i)=>!!openings[i+1]);setOpeningAtPly(openings);}catch{setStatus("Opening database unavailable; continuing engine analysis.");}
    for(let i=0;i<gamePositions.fens.length;i++){
     if(cancel.current)break;
     const raw=await search(gamePositions.fens[i]);const turn=gamePositions.fens[i].split(" ")[1];
@@ -131,7 +133,11 @@ function App(){
  const filtered=games.filter(g=>(g.white+" "+g.black+" "+g.date).toLowerCase().includes(filter.toLowerCase()));
  const moveNames=gamePositions?.moves||[];
  const current=ply?moveNames[ply-1]:null;
- const evalNow=scores[ply];\n const currentDetail=ply?gamePositions?.moveDetails[ply-1]:null;\n const currentLabel=ply?labels[ply-1]:null;\n const currentOpening=openingAtPly[ply]||null;\n const whitePercent=evalNow?whiteWinPercent(evalNow.cp):50;
+ const evalNow=scores[ply];
+ const currentDetail=ply?gamePositions?.moveDetails[ply-1]:null;
+ const currentLabel=ply?labels[ply-1]:null;
+ const currentOpening=openingAtPly[ply]||null;
+ const whitePercent=evalNow?whiteWinPercent(evalNow.cp):50;
  return <div className="app" data-theme={theme}>
  <header><div className="brand"><b>♞</b><div><h1>Chess Review</h1><p>Stockfish-powered game analysis</p></div></div><button onClick={()=>setTheme(theme==="dark"?"light":"dark")}>Toggle theme</button></header>
  <main><section className="hero"><small>YOUR PERSONAL CHESS LAB</small><h2>Understand every move.</h2><p>Import your Chess.com games or PGN. Analyze positions locally with Stockfish 19.</p></section>
