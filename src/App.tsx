@@ -295,8 +295,11 @@ function App(){
     const winLoss=Math.max(0,scoreToWinPercent(best)-scoreToWinPercent(played));
     losses.push(loss);
     reviews.push({loss,winLoss,bestMove:best.best,bestPv:best.pv,playedPv:played.pv,best,played});
-    // Display the evaluation of the move that was actually played, not the
-    // engine's preferred move from the position before it.
+    // Keep scores aligned with board plies: index 0 is the starting position,
+    // index 1 is after move 1, and so on. The first unrestricted search is
+    // also the starting-position evaluation.
+    if(i===0)all.push({...best,cp:turn==="w"?best.cp:-best.cp,mate:best.mate===null?null:(turn==="w"?best.mate:-best.mate),terminal:null,winner:null});
+    // After each move, show the evaluation of the position that was actually reached.
     all.push({...played,cp:turn==="w"?played.cp:-played.cp,mate:played.mate===null?null:(turn==="w"?played.mate:-played.mate),terminal:null,winner:null});
     setScores([...all]);
     setProgress(Math.round((i+1)/(gamePositions.moves.length+1)*100));
@@ -304,13 +307,9 @@ function App(){
    if(!cancel.current&&all.length===gamePositions.moves.length){
     const terminal=gamePositions.terminal[gamePositions.moves.length];
     if(terminal.type==="checkmate"){
-     all.push({cp:terminal.winner==="w"?30000:-30000,mate:null,best:"",pv:[],depth:0,terminal:"checkmate",winner:terminal.winner});
+     all[all.length-1]={cp:terminal.winner==="w"?30000:-30000,mate:null,best:"",pv:[],depth:0,terminal:"checkmate",winner:terminal.winner};
     }else if(terminal.type==="draw"){
-     all.push({cp:0,mate:null,best:"",pv:[],depth:0,terminal:"draw",winner:null});
-    }else{
-     const finalScore=await search(gamePositions.fens[gamePositions.fens.length-1]);
-     const turn=gamePositions.fens[gamePositions.fens.length-1].split(" ")[1];
-     all.push({...finalScore,cp:turn==="w"?finalScore.cp:-finalScore.cp,mate:finalScore.mate===null?null:(turn==="w"?finalScore.mate:-finalScore.mate),terminal:null,winner:null});
+     all[all.length-1]={cp:0,mate:null,best:"",pv:[],depth:0,terminal:"draw",winner:null};
     }
     setScores(all);
    }
