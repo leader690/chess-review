@@ -180,6 +180,12 @@ export function explainReview(fen:string,move:string,review:MoveReview|undefined
  const neutralizedThreats=beforeTargets.filter(t=>!afterTargets.some(next=>next.square===t.square&&next.piece===t.piece));
  const labelText=label==="Blunder"?"Major error":label==="Mistake"?"Mistake":label==="Inaccuracy"?"Inaccuracy":label==="Average"?"Playable, but not the most accurate":label==="Good"?"Good move":label==="Excellent"?"Strong move":label==="Best"?"Best move":label==="Brilliant"?"Brilliant move":"Move review";
  const lines=[labelText+": "+playedSan+" was played. Stockfish's top choice was "+bestSan+"."];
+ const evalForMover=(score:Score)=>{
+  if(score.mate!==null)return score.mate>0?"mate is forced for the mover":"the mover is facing mate";
+  const value=score.cp/100;
+  return (value>0?"+":"")+value.toFixed(2)+" pawns for the mover";
+ };
+ lines.push("Position evaluation: "+bestSan+" gives "+evalForMover(review.best)+", while "+playedSan+" gives "+evalForMover(review.played)+". This move costs approximately "+(review.loss/100).toFixed(2)+" pawns compared with the engine's first choice.");
  if(played.san.includes("#"))lines.push("This move checkmates, so it is a decisive winning move; it must never be labelled a blunder.");
  else if(played.san.includes("+"))lines.push("Your move gives check and forces the opponent to respond to the king threat.");
  if(played.captured)lines.push("You captured a "+pieceName(played.captured)+" on "+played.to+".");
@@ -200,8 +206,7 @@ export function explainReview(fen:string,move:string,review:MoveReview|undefined
   const playedLine=pvToSan(fen,review.playedPv);
   lines.push("No immediate material win explains the difference. Stockfish's preferred line is "+(bestLine||bestSan)+", while the line after your move is "+(playedLine||playedSan)+". The engine sees a better resulting position after "+bestSan+"; compare piece activity, king safety and pawn structure alongside the board arrows to understand the positional difference.");
  }
- const lossText=(review.loss/100).toFixed(2);
- lines.push("Estimated cost of the move: "+lossText+" pawns in engine score, with "+review.winLoss.toFixed(2)+" percentage points of expected-score loss at depth "+review.best.depth+".");
+ lines.push("Expected-score loss: "+review.winLoss.toFixed(2)+" percentage points at search depth "+review.best.depth+".");
  if(label==="Blunder"||label==="Mistake")lines.push("Training takeaway: before moving, check every forcing reply—checks, captures and direct attacks—then verify whether your moved piece or another valuable piece is left undefended.");
  return lines.join(" ");
 }
