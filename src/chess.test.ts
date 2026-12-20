@@ -18,6 +18,11 @@ describe("chess rules and PGN", () => {
     expect(game.getHeaders().Result).toBe("1-0");
     expect(game.history()).toHaveLength(4);
   });
+  it("recognizes the final Qd3# position as checkmate", () => {
+    const game = new Chess("1Q6/8/8/8/4k3/3Q4/3K4/8 b - - 0 59");
+    expect(game.isCheckmate()).toBe(true);
+    expect(game.isGameOver()).toBe(true);
+  });
   it("rejects an illegal move sequence", () => {
     const game = new Chess();
     expect(() => game.move("e5")).toThrow();
