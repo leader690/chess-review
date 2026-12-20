@@ -52,6 +52,7 @@ function classifyMoves(sans:string[],scores:Score[],bookMoves:boolean[]) {
   const value=({p:1,n:3,b:3,r:5,q:9,k:100} as Record<string,number>)[move.piece]||0;
   const genuinelyLoose=attacked>defended && value>=3;
   const isBrilliant=genuinelyLoose && scores[i]?.best===uci(move) && loss<=25;
+  if(replay.isCheckmate())return "Best";
   if(bookMoves[i])return "Book";
   if(isBrilliant)return "Brilliant";
   if(loss<=10 && scores[i]?.best===uci(move))return "Best";
@@ -96,7 +97,7 @@ function App(){
     const cp=Number(line.match(/score cp (-?\d+)/)?.[1]||0);
     const mate=line.match(/score mate (-?\d+)/);
     const pv=line.match(/pv (.+)$/)?.[1]?.trim().split(/\s+/)||[];
-    latest.current={cp:mate?Math.sign(Number(mate[1]))*10000:cp,best:pv[0]||"",pv,depth:Number(line.match(/depth (\d+)/)?.[1]||0)};
+    latest.current={cp:mate?Math.sign(Number(mate[1]))*10000:cp,mate:mate?Number(mate[1]):null,best:pv[0]||"",pv,depth:Number(line.match(/depth (\d+)/)?.[1]||0)};
    }
    if(line.startsWith("bestmove ")){pending.current?.({...latest.current,best:line.split(/\s+/)[1]||""});pending.current=null;}
   };
