@@ -372,6 +372,14 @@ function App(){
  const whitePercent=evalNow?.terminal==="checkmate"?(evalNow.winner==="w"?100:0):evalNow?whiteWinPercent(evalNow.cp):50;
  const graphPoints=scores.map((score,i)=>({x:scores.length<=1?50:8+i*84/(scores.length-1),y:92-whiteWinPercent(score.cp)*0.84}));
  const graphPolyline=graphPoints.map(point=>point.x+","+point.y).join(" ");
+ const reviewSummary=moveReviews.length?([0,1] as const).map(color=>{
+  const indexes=moveReviews.map((_,i)=>i).filter(i=>i%2===color);
+  const avgLoss=indexes.length?indexes.reduce((sum,i)=>sum+moveReviews[i].winLoss,0)/indexes.length:0;
+  const mistakes=indexes.filter(i=>["Inaccuracy","Mistake","Blunder"].includes(labels[i])).length;
+  const blunders=indexes.filter(i=>labels[i]==="Blunder").length;
+  return {name:color===0?(selected?.white||"White"):(selected?.black||"Black"),moves:indexes.length,score:Math.max(0,100-avgLoss),mistakes,blunders};
+ }):[];
+ const criticalMoments=moveReviews.map((review,i)=>({i,review,label:labels[i]})).filter(x=>x.review.winLoss>=3).sort((a,b)=>b.review.winLoss-a.review.winLoss).slice(0,5);
  return <div className="app" data-theme={theme}>
  <header><div className="brand"><b>♞</b><div><h1>Chess Review</h1><p>Stockfish-powered game analysis</p></div></div><button onClick={()=>setTheme(theme==="dark"?"light":"dark")}>Toggle theme</button></header>
  <main><section className="hero"><small>YOUR PERSONAL CHESS LAB</small><h2>Understand every move.</h2><p>Import your Chess.com games or PGN. Analyze positions locally with Stockfish 19.</p></section>
@@ -389,6 +397,7 @@ function App(){
  </div></div>
  {scores.length>1&&<div className="evaluationGraph"><div className="graphHeading"><b>Evaluation graph</b><span>White advantage ↑ · Black advantage ↓</span></div><svg viewBox="0 0 100 100" role="img" aria-label="Game evaluation graph"><line x1="0" y1="50" x2="100" y2="50" stroke="var(--muted)" strokeDasharray="2 2" opacity=".55"/><polyline points={graphPolyline} fill="none" stroke="var(--accent)" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round"/>{graphPoints.map((point,i)=><circle key={i} cx={point.x} cy={point.y} r={i===ply?3.2:1.6} fill={i===ply?"#fbbf24":"var(--accent)"} stroke="var(--panel)" strokeWidth=".8" onClick={()=>setPly(i)} style={{cursor:"pointer"}}><title>{i===0?"Starting position":"After ply "+i}: {scores[i].mate!==null?"Mate "+scores[i].mate:(scores[i].cp/100).toFixed(2)}</title></circle>)}</svg><div className="graphAxis"><span>Start</span><span>End of game</span></div></div>}
  <div className="controls"><button onClick={()=>setPly(0)}>⏮</button><button onClick={()=>setPly(Math.max(0,ply-1))}>←</button><span>{ply} / {moveNames.length}</span><button onClick={()=>setPly(Math.min(moveNames.length,ply+1))}>→</button><button onClick={()=>setPly(moveNames.length)}>⏭</button></div><p className="muted">{evalNow?.terminal==="checkmate"?"Checkmate — "+(evalNow.winner==="w"?"White":"Black")+" wins":evalNow?.terminal==="draw"?"Draw — 0.00":evalNow?(evalNow.mate!==null?"Mate in "+Math.abs(evalNow.mate)+" for "+(evalNow.mate>0?"White":"Black"):(evalNow.cp/100).toFixed(2))+" (White perspective":"Engine evaluation appears after analysis."}</p> </div>
+ {reviewSummary.length>0&&<section className="panel gameSummary"><div className="summaryTitle"><div><h3>Game insights</h3><p className="muted">Custom engine-based estimates, not Chess.com accuracy.</p></div><span className="summaryDepth">Depth {depth}</span></div><div className="summaryPlayers">{reviewSummary.map((player,i)=><div className="summaryPlayer" key={player.name}><b>{player.name}</b><strong>{player.score.toFixed(1)}%</strong><small>Estimated accuracy · {player.moves} moves</small><div className="summaryMeter"><span style={{width:player.score+"%"}}/></div><small>{player.mistakes} inaccuracies/mistakes/blunders · {player.blunders} blunders</small></div>)}</div>{criticalMoments.length>0&&<div className="criticalMoments"><b>Critical moments</b>{criticalMoments.map(({i,review,label})=><button key={i} onClick={()=>setPly(i+1)}><span>{Math.floor(i/2)+1}{i%2===0?".":"…"} {moveNames[i]}</span><span className={"moveBadge "+label.toLowerCase()}>{label}</span><small>{review.winLoss.toFixed(1)} percentage points lost</small></button>)}</div>}</section>}
  <section className="panel moveCoach">
  <h3>Move explanation</h3>
  {current&&gamePositions?<div className="details"><b>Move {Math.ceil(ply/2)}: {current}</b>
@@ -398,6 +407,7 @@ function App(){
  {currentReview&&<div className="reviewMetrics"><span>Best move: <b>{moveSan(gamePositions.fens[ply-1],currentReview.bestMove)}</b></span><span>Centipawn loss: <b>{(currentReview.loss/100).toFixed(2)} pawns</b></span><span>Win-probability loss: <b>{currentReview.winLoss.toFixed(2)}%</b></span></div>}
  {currentReview&&currentReview.bestPv.length>0&&<p className="muted"><b>Best continuation:</b> {pvToSan(gamePositions.fens[ply-1],currentReview.bestPv)}</p>}
  {currentReview&&currentReview.playedPv.length>0&&<p className="muted"><b>Played continuation:</b> {pvToSan(gamePositions.fens[ply-1],currentReview.playedPv)}</p>}
+ {currentReview&&currentReview.alternatives.length>0&&<div className="engineLines"><b>Top engine choices from this position</b>{currentReview.alternatives.map((line,i)=><div className="engineLine" key={line.rank}><span>#{i+1}</span><div><b>{moveSan(gamePositions.fens[ply-1],line.best)}</b><small>{pvToSan(gamePositions.fens[ply-1],line.pv)}</small></div><strong>{line.mate!==null?"M"+line.mate:(line.cp/100).toFixed(2)}</strong></div>)}</div>}
  </div>
  {currentThreats.length>0&&<div className="threatPanel"><b>Threats in this position</b><p className="muted">Yellow arrows show attacks on insufficiently defended pieces.</p>{currentThreats.map((t,i)=><p key={i}>{pieceName(t.piece)} on {t.from} attacks {pieceName(t.targetPiece)} on {t.target}{t.defenders===0?" (undefended)":" (attacked more times than defended)"}.</p>)}</div>}
  <div className="arrowLegend"><span><i className="playedDot"/>Played move</span><span><i className="bestDot"/>Engine best move</span><span><i className="replyDot"/>Engine reply</span><span><i className="threatDot"/>Threat</span></div>
