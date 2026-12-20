@@ -25,3 +25,6 @@
 .moveLegend .excellent{color:#75d8c5}
 .moveLegend .good{color:#a7d38a}
 .moveLegend .average{color:#c6cbd1}
+
+.insightTags{display:flex;flex-wrap:wrap;gap:6px;margin:9px 0}
+.insightTags span{font-size:11px;font-weight:700;padding:4px 8px;border-radius:7px;background:var(--panel2);border:1px solid var(--line);color:var(--accent)}
