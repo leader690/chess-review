@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { openingBook, findOpening, getPositionBook } from "@chess-openings/eco.json";
+import { loadGames, saveGames, loadAnalysis, saveAnalysis } from "./storage";
+import { fetchChessComGames } from "./chessCom";
 
 type Game = { id:string; pgn:string; white:string; black:string; date:string; result:string; speed:string };
 type Score = { cp:number; mate:number|null; best:string; pv:string[]; depth:number; terminal?:"checkmate"|"draw"|null; winner?:"w"|"b"|null };
@@ -15,6 +17,7 @@ async function getOpeningData(){
 function whiteWinPercent(cp:number){const bounded=Math.max(-1200,Math.min(1200,cp));return 100/(1+Math.pow(10,-bounded/400));}
 function uci(move:any){return move.from+move.to+(move.promotion||"");}
 const STORE="chess-review-games-v1";
+const LIBRARY_PAGE_SIZE=50;
 const pieces:Record<string,string>={wk:"♔",wq:"♕",wr:"♖",wb:"♗",wn:"♘",wp:"♙",bk:"♚",bq:"♛",br:"♜",bb:"♝",bn:"♞",bp:"♟"};
 export function chessComResult(whiteResult?:string,blackResult?:string){
  if(whiteResult==="win")return "1-0";
@@ -26,11 +29,13 @@ function fromPgn(pgn:string):Game {
  const c=new Chess(); c.loadPgn(pgn); const h=c.getHeaders();
  return {id:crypto.randomUUID(),pgn,white:h.White||"White",black:h.Black||"Black",date:h.Date||"",result:h.Result||"*",speed:h.TimeControl||"Unknown"};
 }
-function positions(pgn:string) {
+export function positions(pgn:string) {
  const c=new Chess(); c.loadPgn(pgn);
+ const headers=c.getHeaders();
  const verbose=c.history({verbose:true});
  const sans=verbose.map(m=>m.san);
- const replay=new Chess();
+ // PGNs with SetUp/FEN headers must be replayed from their supplied position.
+ const replay=new Chess(headers.FEN || undefined);
  const fens=[replay.fen()];
  const terminal=[{type:null,winner:null} as {type:"checkmate"|"draw"|null;winner:"w"|"b"|null}];
  for(const san of sans){
@@ -50,16 +55,30 @@ function scoreToWinPercent(score:Score){
  if(score.mate!==null)return score.mate>0?100:0;
  return whiteWinPercent(score.cp);
 }
-function isSacrifice(fen:string,moveUci:string){
- const game=new Chess(fen);
- const move=game.move({from:moveUci.slice(0,2),to:moveUci.slice(2,4),promotion:moveUci[4]});
- if(!move||move.piece==="p"||move.piece==="k")return false;
- return game.moves({verbose:true}).some(reply=>reply.to===move.to&&!!reply.captured);
+const MATERIAL_VALUE:Record<string,number>={p:1,n:3,b:3,r:5,q:9,k:0};
+function materialBalance(game:Chess,color:"w"|"b"){
+ return game.board().flat().reduce((total,piece)=>total+(piece?(piece.color===color?1:-1)*(MATERIAL_VALUE[piece.type]||0):0),0);
+}
+export function isNetSacrifice(fen:string,moveUci:string,playedPv:string[]){
+ const game=new Chess(fen),mover=game.turn();
+ const before=materialBalance(game,mover);
+ const first=game.move({from:moveUci.slice(0,2),to:moveUci.slice(2,4),promotion:moveUci[4]});
+ if(!first||first.piece==="p"||first.piece==="k")return false;
+ let trackedSquare=first.to,wasCaptured=false;
+ const line=playedPv[0]===moveUci?playedPv.slice(1):playedPv;
+ for(const token of line){
+  if(!token||token.length<4)continue;
+  let next;
+  try{next=game.move({from:token.slice(0,2),to:token.slice(2,4),promotion:token[4]});}catch{break;}
+  if(!next)break;
+  if(next.color!==mover&&next.to===trackedSquare&&!!next.captured)wasCaptured=true;
+  else if(next.color===mover&&next.from===trackedSquare)trackedSquare=next.to;
+ }
+ return wasCaptured&&before-materialBalance(game,mover)>=1.5;
 }
 export function isBrilliantMove(fen:string,moveUci:string,review:MoveReview|undefined,forced=false){
- if(!review||forced||review.bestMove!==moveUci||review.winLoss>0.5||!isSacrifice(fen,moveUci))return false;
- // A brilliant sacrifice must leave the mover with a real advantage, not
- // merely be the least-bad move in an equal or losing position.
+ if(!review||forced||review.bestMove!==moveUci||review.winLoss>0.5||!isNetSacrifice(fen,moveUci,review.playedPv))return false;
+ // A brilliant sacrifice must still leave the mover with a real advantage.
  if(review.played.mate!==null)return review.played.mate>0;
  return review.played.cp>=100;
 }
@@ -246,12 +265,46 @@ function App(){
  const [depth,setDepth]=useState(14); const [scores,setScores]=useState<Score[]>([]);
  const [labels,setLabels]=useState<string[]>([]); const [moveLosses,setMoveLosses]=useState<number[]>([]); const [moveReviews,setMoveReviews]=useState<MoveReview[]>([]); const [openingAtPly,setOpeningAtPly]=useState<(Opening|null)[]>([]); const [ply,setPly]=useState(0);
  const [filter,setFilter]=useState(""); const [theme,setTheme]=useState("dark");
- const [archives,setArchives]=useState(0); const worker=useRef<Worker|null>(null);
+ const [page,setPage]=useState(0); const [archives,setArchives]=useState(0);
+ const [storageReady,setStorageReady]=useState(false); const [analysisReady,setAnalysisReady]=useState(false);
+ const [analysisDepth,setAnalysisDepth]=useState<number|null>(null);
+ const worker=useRef<Worker|null>(null);
  const cancel=useRef(false); const pending=useRef<((s:Score)=>void)|null>(null);
  const latest=useRef<Score>({cp:0,mate:null,best:"",pv:[],depth:0});
  const latestLines=useRef<Record<number,EngineLine>>({});
- useEffect(()=>{try{const d=JSON.parse(localStorage.getItem(STORE)||"[]");setGames(d);}catch{}},[]);
- useEffect(()=>{localStorage.setItem(STORE,JSON.stringify(games));},[games]);
+ useEffect(()=>{
+  let active=true;
+  loadGames<Game>().then(data=>{if(active)setGames(data);}).catch(()=>{
+   try{const legacy=JSON.parse(localStorage.getItem(STORE)||"[]");if(active&&Array.isArray(legacy))setGames(legacy);}catch{}
+   if(active)setError("Local database could not be opened. Your existing browser storage was checked; try another browser if games do not appear.");
+  }).finally(()=>{if(active)setStorageReady(true);});
+  return ()=>{active=false;};
+ },[]);
+ useEffect(()=>{
+  if(!storageReady)return;
+  saveGames(games).catch(()=>setError("Could not save the game library. Check available browser storage."));
+ },[games,storageReady]);
+ useEffect(()=>{
+  if(!selected)return;
+  let active=true;
+  setAnalysisReady(false);
+  loadAnalysis(selected.id).then(snapshot=>{
+   if(!active)return;
+   setScores((snapshot?.scores||[]) as Score[]);
+   setLabels(snapshot?.labels||[]);
+   setMoveLosses(snapshot?.moveLosses||[]);
+   setMoveReviews((snapshot?.moveReviews||[]) as MoveReview[]);
+   setOpeningAtPly((snapshot?.openingAtPly||[]) as (Opening|null)[]);
+   setAnalysisDepth(snapshot?.depth??null);
+   if(snapshot)setStatus("Restored saved analysis. Continue analysis to resume unfinished work.");
+  }).catch(()=>{if(active)setAnalysisDepth(null);}).finally(()=>{if(active)setAnalysisReady(true);});
+  return ()=>{active=false;};
+ },[selected?.id]);
+ useEffect(()=>{
+  if(!selected||!analysisReady)return;
+  saveAnalysis({gameId:selected.id,depth:analysisDepth??depth,scores,labels,moveLosses,moveReviews,openingAtPly,updatedAt:Date.now()})
+   .catch(()=>setError("Could not save this analysis locally."));
+ },[selected?.id,analysisReady,analysisDepth,depth,scores,labels,moveLosses,moveReviews,openingAtPly]);
  useEffect(()=>()=>worker.current?.terminate(),[]);
  const gamePositions=useMemo(()=>selected?positions(selected.pgn):null,[selected]);
  const board=useMemo(()=>gamePositions?new Chess(gamePositions.fens[Math.min(ply,gamePositions.fens.length-1)]).board():null,[gamePositions,ply]);
@@ -302,19 +355,22 @@ function App(){
   worker.current.postMessage("go depth "+depth+(searchMove?" searchmoves "+searchMove:""));
  });
  const fetchGames=async()=>{
-  if(!username.trim())return;setBusy(true);setError("");setStatus("Fetching Chess.com archives…");
+  if(!username.trim())return;
+  setBusy(true);setError("");setStatus("Fetching Chess.com archives with automatic retries…");
   try{
-   const res=await fetch("https://api.chess.com/pub/player/"+encodeURIComponent(username.trim())+"/games/archives");
-   if(!res.ok)throw new Error(res.status===404?"Username not found.":"Chess.com API returned HTTP "+res.status);
-   const urls:string[]=(await res.json()).archives||[];setArchives(urls.length);
-   const found:Game[]=[];
-   for(let i=0;i<urls.length;i++){
-    setStatus("Fetching archive "+(i+1)+" of "+urls.length);
-    const response=await fetch(urls[i]);if(!response.ok)continue;
-    const data=await response.json();
-    for(const g of data.games||[])if(g.pgn)found.push({id:g.uuid||g.url||crypto.randomUUID(),pgn:g.pgn,white:g.white?.username||"White",black:g.black?.username||"Black",date:g.end_time?new Date(g.end_time*1000).toISOString().slice(0,10):"",result:chessComResult(g.white?.result,g.black?.result),speed:g.time_class||"Unknown"});
-   }
-   found.sort((a,b)=>b.date.localeCompare(a.date));setGames(found);setStatus("Loaded "+found.length+" games from "+urls.length+" archives.");
+   const result=await fetchChessComGames(username);
+   setArchives(result.archives);
+   const found:Game[]=result.games.map(g=>({id:g.uuid||g.url||crypto.randomUUID(),pgn:g.pgn||"",white:g.white?.username||"White",black:g.black?.username||"Black",date:g.end_time?new Date(g.end_time*1000).toISOString().slice(0,10):"",result:chessComResult(g.white?.result,g.black?.result),speed:g.time_class||"Unknown"}));
+   setGames(old=>{
+    const merged=new Map(old.map(game=>[game.id,game]));
+    for(const game of found)merged.set(game.id,game);
+    return [...merged.values()].sort((a,b)=>b.date.localeCompare(a.date));
+   });
+   setPage(0);
+   if(result.failedArchives.length){
+    setError(result.failedArchives.length+" of "+result.archives+" monthly archives could not be fetched after retries. Previously saved games were kept; try importing again later.");
+    setStatus("Partial import — "+found.length+" games received; history may be incomplete.");
+   }else setStatus("Loaded "+found.length+" games from "+result.archives+" monthly archives.");
   }catch(e){setError(e instanceof Error?e.message:"Game import failed. PGN import is still available.");setStatus("Import failed");}
   finally{setBusy(false);}
  };
@@ -323,13 +379,20 @@ function App(){
   catch(e){setError(e instanceof Error?e.message:"Invalid PGN");}
  };
  const analyze=async()=>{
-  if(!gamePositions)return;cancel.current=false;setBusy(true);setError("");setScores([]);setLabels([]);setMoveLosses([]);setMoveReviews([]);setProgress(0);
+  if(!gamePositions)return;
+  cancel.current=false;setBusy(true);setError("");setProgress(0);
+  const resume=analysisDepth===depth&&moveReviews.length>0&&moveReviews.length<gamePositions.moves.length&&scores.length>=moveReviews.length+1;
+  const startIndex=resume?moveReviews.length:0;
+  const all:Score[]=resume?[...scores]:[];
+  const losses:number[]=resume?[...moveLosses]:[];
+  const reviews:MoveReview[]=resume?[...moveReviews]:[];
+  if(!resume){setScores([]);setLabels([]);setMoveLosses([]);setMoveReviews([]);setOpeningAtPly([]);}
+  setAnalysisDepth(depth);
   try{
-   await ensureEngine();const all:Score[]=[];
+   await ensureEngine();
    let bookMoves:boolean[]=gamePositions.moves.map(()=>false);let openings:(Opening|null)[]=gamePositions.fens.map(()=>null);
    try{setStatus("Loading ECO opening database…");const book=await getOpeningData();openings=gamePositions.fens.map(fen=>findOpening(book.data,fen,book.positions)||null);bookMoves=gamePositions.moves.map((_,i)=>!!openings[i+1]);setOpeningAtPly(openings);}catch{setStatus("Opening database unavailable; continuing engine analysis.");}
-   const losses:number[]=[];const reviews:MoveReview[]=[];
-   for(let i=0;i<gamePositions.moves.length;i++){
+   for(let i=startIndex;i<gamePositions.moves.length;i++){
     if(cancel.current)break;
     const terminal=gamePositions.terminal[i];
     if(terminal.type==="checkmate"||terminal.type==="draw"){
@@ -352,6 +415,9 @@ function App(){
     // After each move, show the evaluation of the position that was actually reached.
     all.push({...played,cp:turn==="w"?played.cp:-played.cp,mate:played.mate===null?null:(turn==="w"?played.mate:-played.mate),terminal:null,winner:null});
     setScores([...all]);
+    setMoveLosses([...losses]);
+    setMoveReviews([...reviews]);
+    setLabels(classifyMoves(gamePositions.moves.slice(0,reviews.length),bookMoves.slice(0,reviews.length),reviews,gamePositions.fens));
     setProgress(Math.round((i+1)/(gamePositions.moves.length+1)*100));
    }
    if(!cancel.current&&all.length===gamePositions.fens.length){
@@ -373,6 +439,8 @@ function App(){
   finally{setBusy(false);}
  };
  const filtered=games.filter(g=>(g.white+" "+g.black+" "+g.date).toLowerCase().includes(filter.toLowerCase()));
+ const pageCount=Math.max(1,Math.ceil(filtered.length/LIBRARY_PAGE_SIZE));
+ const visibleGames=filtered.slice(page*LIBRARY_PAGE_SIZE,(page+1)*LIBRARY_PAGE_SIZE);
  const moveNames=gamePositions?.moves||[];
  const current=ply?moveNames[ply-1]:null;
  const evalNow=scores[ply];
@@ -437,7 +505,7 @@ function App(){
 
  <p className="muted">Move labels estimate expected-score loss from Stockfish analysis; they are not Chess.com proprietary classifications.</p></div></section>
 
- <section className="panel library"><div className="row"><h3>Game library ({games.length})</h3><input value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Search players or dates"/></div>{filtered.length?filtered.map(g=><button className="game" key={g.id} onClick={()=>{setSelected(g);setPgn(g.pgn);setPly(1);setScores([]);setLabels([]);setMoveLosses([]);setMoveReviews([]);setOpeningAtPly([]);}}><b>{g.white} vs {g.black}</b><span>{g.date} · {g.speed} · {g.result}</span></button>):<p className="muted">No games yet. Fetch a username or import PGN.</p>}</section>
+ <section className="panel library"><div className="row"><h3>Game library ({games.length})</h3><input value={filter} onChange={e=>{setFilter(e.target.value);setPage(0);}} placeholder="Search players or dates"/></div>{filtered.length?visibleGames.map(g=><button className="game" key={g.id} onClick={()=>{setSelected(g);setPgn(g.pgn);setPly(1);}}><b>{g.white} vs {g.black}</b><span>{g.date} · {g.speed} · {g.result}</span></button>):<p className="muted">No games yet. Fetch a username or import PGN.</p>}{filtered.length>LIBRARY_PAGE_SIZE&&<div className="row libraryPagination"><button disabled={page===0} onClick={()=>setPage(p=>Math.max(0,p-1))}>Previous</button><span>Page {page+1} of {pageCount} · {filtered.length} games</span><button disabled={page+1>=pageCount} onClick={()=>setPage(p=>Math.min(pageCount-1,p+1))}>Next</button></div>}</section>
  <footer>Reviews are not artificially capped. Analysis speed and maximum practical depth depend on your device. Chess.com accuracy is proprietary; this app reports its own engine-based estimates.</footer>
  </main></div>;
 }
