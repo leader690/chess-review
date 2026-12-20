@@ -296,13 +296,13 @@ function App(){
  {current&&<div className="details"><b>Move {Math.ceil(ply/2)}: {current}</b>{currentInsights.length>0&&<div className="insightTags">{currentInsights.map(tag=><span key={tag}>{tag}</span>)}</div>}
  <div className="reviewExplanation"><b>Why this rating?</b><p>{explainReview(gamePositions!.fens[ply-1],gamePositions!.moveDetails[ply-1].uci,currentReview,currentLabel||"Average")}</p>
  {currentReview&&<div className="reviewMetrics"><span>Best move: <b>{moveSan(gamePositions!.fens[ply-1],currentReview.bestMove)}</b></span><span>Estimated loss: <b>{(currentReview.loss/100).toFixed(2)} pawns</b></span></div>}
- {currentReview?.bestPv?.length>0&&<p className="muted">Best line (UCI): {pvToSan(gamePositions!.fens[ply-1],currentReview.bestPv)}</p>}
+ {currentReview?.bestPv?.length>0&&<p className="muted">Best line: {pvToSan(gamePositions!.fens[ply-1],currentReview.bestPv)}</p>}
  </div>
  {currentThreats.length>0&&<div className="threatPanel"><b>Threats on this position</b>{currentThreats.map((t,i)=><p key={i}>{t.piece==="k"?"King":t.piece.toUpperCase()} on {t.from} attacks {t.targetPiece==="k"?"the king":t.targetPiece.toUpperCase()+" on "+t.target}.</p>)}</div>}
  <div className="arrowLegend"><span><i className="playedDot"/>Played move</span><span><i className="bestDot"/>Engine best move</span><span><i className="replyDot"/>Opponent reply</span><span><i className="threatDot"/>Threat</span></div>
  </div>}
  <p className="muted">Move labels are evaluation-loss estimates, not Chess.com proprietary classifications.</p></div></section>
- <section className="panel library"><div className="row"><h3>Game library ({games.length})</h3><input value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Search players or dates"/></div>{filtered.length?filtered.map(g=><button className="game" key={g.id} onClick={()=>{setSelected(g);setPgn(g.pgn);setPly(0);setScores([]);setLabels([]);setMoveLosses([]);setOpeningAtPly([]);}}><b>{g.white} vs {g.black}</b><span>{g.date} · {g.speed} · {g.result}</span></button>):<p className="muted">No games yet. Fetch a username or import PGN.</p>}</section>
+ <section className="panel library"><div className="row"><h3>Game library ({games.length})</h3><input value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Search players or dates"/></div>{filtered.length?filtered.map(g=><button className="game" key={g.id} onClick={()=>{setSelected(g);setPgn(g.pgn);setPly(0);setScores([]);setLabels([]);setMoveLosses([]);setMoveReviews([]);setOpeningAtPly([]);}}><b>{g.white} vs {g.black}</b><span>{g.date} · {g.speed} · {g.result}</span></button>):<p className="muted">No games yet. Fetch a username or import PGN.</p>}</section>
  <footer>Reviews are not artificially capped. Analysis speed and maximum practical depth depend on your device. Chess.com accuracy is proprietary; this app reports its own engine-based estimates.</footer>
  </main></div>;
 }
