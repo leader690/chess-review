@@ -162,7 +162,7 @@ export function describeMoveImpact(fen:string,moveUci:string,actor:"you"|"oppone
 }
 export function explainReview(fen:string,move:string,review:MoveReview|undefined,label:string){
  const playedSan=moveSan(fen,move);
- const opponent=(fen.split(/\\s+/)[1] as "w"|"b")==="w"?"b":"w";
+ const opponent=(fen.split(/\s+/)[1] as "w"|"b")==="w"?"b":"w";
  if(!review||!review.bestMove)return "Your move was "+playedSan+". Stockfish has not supplied a completed comparison for this move yet. Run Analyze game and wait for the review to finish.";
  const bestSan=moveSan(fen,review.bestMove);
  const afterPlayed=new Chess(fen);
@@ -185,7 +185,7 @@ export function explainReview(fen:string,move:string,review:MoveReview|undefined
  if(played.captured)lines.push("You captured a "+pieceName(played.captured)+" on "+played.to+".");
  if(newTargets.length){
   const t=newTargets[0];
-  lines.push("New tactical danger: your move allows the opponent to attack your "+pieceName(t.piece)+" on "+t.square+(t.defenders===0+", which is undefended.":", with "+t.attackers+" legal attacker(s) against "+t.defenders+" defender(s)."));
+  lines.push("New tactical danger: your move allows the opponent to attack your "+pieceName(t.piece)+" on "+t.square+(t.defenders===0?", which is undefended.":", with "+t.attackers+" legal attacker(s) against "+t.defenders+" defender(s)."));
  }else if(replyImpact)lines.push("The engine's strongest reply is "+replyImpact);
  else if(replyUci)lines.push("The engine's strongest reply is "+moveSan(afterPlayed.fen(),replyUci)+".");
  if(lostThreats.length){
