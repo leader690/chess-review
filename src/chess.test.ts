@@ -18,7 +18,7 @@ describe("chess rules and PGN", () => {
     expect(game.moves()).toHaveLength(20);
   });
   it("replays a PGN from its custom FEN starting position", () => {
-    const pgn = '[Event "Custom start"]\\n[SetUp "1"]\\n[FEN "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"]\\n[Result "*"]\\n\\n1. e4 *';
+    const pgn = '[Event "Custom start"]\n[SetUp "1"]\n[FEN "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"]\n[Result "*"]\n\n1. e4 *';
     const result = positions(pgn);
     expect(result.fens[0]).toContain("4P3");
     expect(new Chess(result.fens[1]).get("e4")).toMatchObject({type:"p",color:"w"});
