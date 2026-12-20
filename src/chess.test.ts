@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Chess } from "chess.js";
-import { chessComResult, classifyMoves, describeMoveImpact, explainReview, isBrilliantMove, legalAttackers, threatsAfterMove } from "./App";
+import { chessComResult, classifyMoves, describeMoveImpact, explainReview, isBrilliantMove, isNetSacrifice, legalAttackers, positions, threatsAfterMove } from "./App";
 
 describe("Chess.com result mapping", () => {
   it("preserves wins and draws instead of marking draws as unfinished", () => {
@@ -16,6 +16,13 @@ describe("chess rules and PGN", () => {
   it("starts with 20 legal moves", () => {
     const game = new Chess();
     expect(game.moves()).toHaveLength(20);
+  });
+  it("replays a PGN from its custom FEN starting position", () => {
+    const pgn = '[Event "Custom start"]\\n[SetUp "1"]\\n[FEN "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"]\\n[Result "*"]\\n\\n1. e4 *';
+    const result = positions(pgn);
+    expect(result.fens[0]).toContain("4P3");
+    expect(result.fens[1]).toContain("4P3".replace("4P3","8"));
+    expect(result.moves).toEqual(["e4"]);
   });
   it("replays a legal opening and produces the expected position", () => {
     const game = new Chess();
@@ -78,7 +85,6 @@ describe("move coaching explanations", () => {
     };
     const explanation = explainReview(fen, "e2e4", review, "Mistake");
     expect(explanation).toContain("Stockfish's top choice was");
-    expect(explanation).toContain("Stockfish's top choice was");
     expect(explanation).toContain("Engine cost");
     expect(explanation.length).toBeLessThan(600);
   });
@@ -100,11 +106,16 @@ describe("brilliant move classification", () => {
   it("allows a sound sacrifice to be brilliant when it leaves a clear advantage", () => {
     const review = {
       loss: 0, winLoss: 0.1, bestMove: "d1d5", bestPv: ["d1d5"],
-      playedPv: ["d1d5"], alternatives: [],
-      best: {cp: 160, mate: null, best: "d1d5", pv: ["d1d5"], depth: 16},
-      played: {cp: 150, mate: null, best: "d1d5", pv: ["d1d5"], depth: 16}
+      playedPv: ["d1d5", "d8d5"], alternatives: [],
+      best: {cp: 160, mate: null, best: "d1d5", pv: ["d1d5", "d8d5"], depth: 16},
+      played: {cp: 150, mate: null, best: "d1d5", pv: ["d1d5", "d8d5"], depth: 16}
     };
     expect(isBrilliantMove(sacrificeFen, "d1d5", review)).toBe(true);
+  });
+
+  it("does not treat an equal-value exchange as a sacrifice", () => {
+    const equalTradeFen = "k2r4/4q3/8/8/8/8/8/3R3K w - - 0 1";
+    expect(isNetSacrifice(equalTradeFen, "d1d8", ["d1d8", "e7d8"])).toBe(false);
   });
 
   it("keeps a genuinely costly sacrifice classified as a mistake", () => {
