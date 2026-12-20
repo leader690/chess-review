@@ -190,7 +190,7 @@ function explainReview(fen:string,move:string,review:MoveReview|undefined,label:
  }else if(replyImpact)lines.push("The engine's strongest reply is "+replyImpact);
  else if(replyUci)lines.push("The engine's strongest reply is "+moveSan(afterPlayed.fen(),replyUci)+".");
  if(lostThreats.length){
-  const t=lostThreats[0];lines.push("Your move also leaves your "+pieceName(t.piece)+" on "+t.square+" exposed to "+t.attackers+" legal attacker(s) and only "+t.defenders+" defender(s)+.");
+  const t=lostThreats[0];lines.push("Your move also leaves your "+pieceName(t.piece)+" on "+t.square+" exposed to "+t.attackers+" legal attacker(s) and only "+t.defenders+" defender(s).");
  }
  if(bestImpact)lines.push("Why "+bestSan+" is better: "+bestImpact);
  else if(bestTargets.length){
