@@ -212,7 +212,8 @@ function App(){
     setScores(all);
    }
    if(!cancel.current&&all.length===gamePositions.fens.length){
-    setMoveLosses(losses);\n    setLabels(classifyMoves(gamePositions.moves,all,bookMoves,losses));
+    setMoveLosses(losses);
+    setLabels(classifyMoves(gamePositions.moves,all,bookMoves,losses));
     setStatus("Review complete — "+all.length+" positions analyzed.");
    }else setStatus("Analysis stopped. Start again to rerun.");
   }catch(e){setError(e instanceof Error?e.message:"Stockfish failed.");setStatus("Analysis failed");}
