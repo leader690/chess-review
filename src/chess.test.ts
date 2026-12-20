@@ -22,7 +22,7 @@ describe("chess rules and PGN", () => {
     const result = positions(pgn);
     expect(result.fens[0]).toContain("4P3");
     expect(new Chess(result.fens[1]).get("e4")).toMatchObject({type:"p",color:"w"});
-    expect(new Chess(result.fens[1]).get("e2")).toBeNull();
+    expect(new Chess(result.fens[1]).get("e2")).toBeUndefined();
     expect(result.moves).toEqual(["e4"]);
   });
   it("replays a legal opening and produces the expected position", () => {
