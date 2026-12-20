@@ -71,3 +71,13 @@
 .engineLine small{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
 .engineLine strong{font-variant-numeric:tabular-nums}
 @media(max-width:600px){.summaryPlayers{grid-template-columns:1fr}.summaryTitle{align-items:center}.criticalMoments>button{grid-template-columns:minmax(0,1fr) auto}}
+
+/* Always-visible move coaching and inline best-move comparison */
+.bestMoveHint{display:inline-flex;align-items:center;gap:3px;margin:3px 4px 3px 7px;padding:3px 7px;border-radius:6px;background:rgba(74,222,128,.12);color:#86d99b;font-size:11px;font-weight:650;white-space:normal}
+.moveCoach{order:-1;position:relative}
+.moveCoach .reviewExplanation{display:grid;gap:8px}
+.moveCoach .reviewExplanation>p{margin:0;line-height:1.55;overflow-wrap:anywhere}
+.moveCoach .reviewExplanation>p:first-of-type{font-size:14px;color:var(--text)}
+.moveCoach .details{display:grid;gap:9px}
+.moveCoach .details> b:first-child{font-size:15px}
+@media(max-width:600px){.bestMoveHint{font-size:10px;padding:2px 5px;margin-left:4px}.moveCoach{margin-bottom:12px}}
