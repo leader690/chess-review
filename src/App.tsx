@@ -93,7 +93,7 @@ function App(){
  const [status,setStatus]=useState("Ready"); const [error,setError]=useState("");
  const [busy,setBusy]=useState(false); const [progress,setProgress]=useState(0);
  const [depth,setDepth]=useState(14); const [scores,setScores]=useState<Score[]>([]);
- const [labels,setLabels]=useState<string[]>([]); const [openingAtPly,setOpeningAtPly]=useState<(Opening|null)[]>([]); const [ply,setPly]=useState(0);
+ const [labels,setLabels]=useState<string[]>([]); const [moveLosses,setMoveLosses]=useState<number[]>([]); const [openingAtPly,setOpeningAtPly]=useState<(Opening|null)[]>([]); const [ply,setPly]=useState(0);
  const [filter,setFilter]=useState(""); const [theme,setTheme]=useState("dark");
  const [archives,setArchives]=useState(0); const worker=useRef<Worker|null>(null);
  const cancel=useRef(false); const pending=useRef<((s:Score)=>void)|null>(null);
@@ -147,11 +147,11 @@ function App(){
   finally{setBusy(false);}
  };
  const load=(text:string)=>{
-  try{const g=fromPgn(text);setSelected(g);setPgn(text);setScores([]);setLabels([]);setOpeningAtPly([]);setPly(0);setGames(old=>[g,...old.filter(x=>x.pgn!==text)]);setError("");setStatus("Game loaded.");}
+  try{const g=fromPgn(text);setSelected(g);setPgn(text);setScores([]);setLabels([]);setMoveLosses([]);setOpeningAtPly([]);setPly(0);setGames(old=>[g,...old.filter(x=>x.pgn!==text)]);setError("");setStatus("Game loaded.");}
   catch(e){setError(e instanceof Error?e.message:"Invalid PGN");}
  };
  const analyze=async()=>{
-  if(!gamePositions)return;cancel.current=false;setBusy(true);setError("");setScores([]);setLabels([]);setProgress(0);
+  if(!gamePositions)return;cancel.current=false;setBusy(true);setError("");setScores([]);setLabels([]);setMoveLosses([]);setProgress(0);
   try{
    await ensureEngine();const all:Score[]=[];
    let bookMoves:boolean[]=gamePositions.moves.map(()=>false);let openings:(Opening|null)[]=gamePositions.fens.map(()=>null);
@@ -188,7 +188,7 @@ function App(){
     setScores(all);
    }
    if(!cancel.current&&all.length===gamePositions.fens.length){
-    setLabels(classifyMoves(gamePositions.moves,all,bookMoves,losses));
+    setMoveLosses(losses);\n    setLabels(classifyMoves(gamePositions.moves,all,bookMoves,losses));
     setStatus("Review complete — "+all.length+" positions analyzed.");
    }else setStatus("Analysis stopped. Start again to rerun.");
   }catch(e){setError(e instanceof Error?e.message:"Stockfish failed.");setStatus("Analysis failed");}
@@ -200,7 +200,7 @@ function App(){
  const evalNow=scores[ply];
  const currentDetail=ply?gamePositions?.moveDetails[ply-1]:null;
  const currentLabel=ply?labels[ply-1]:null;
- const currentOpening=openingAtPly[ply]||null;\n const currentInsights=ply&&gamePositions?moveInsights(gamePositions.fens[ply-1],gamePositions.moveDetails[ply-1].uci,0):[];
+ const currentOpening=openingAtPly[ply]||null;\n const currentInsights=ply&&gamePositions?moveInsights(gamePositions.fens[ply-1],gamePositions.moveDetails[ply-1].uci,moveLosses[ply-1]??10000):[];
  const whitePercent=evalNow?.terminal==="checkmate"?(evalNow.winner==="w"?100:0):evalNow?whiteWinPercent(evalNow.cp):50;
  return <div className="app" data-theme={theme}>
  <header><div className="brand"><b>♞</b><div><h1>Chess Review</h1><p>Stockfish-powered game analysis</p></div></div><button onClick={()=>setTheme(theme==="dark"?"light":"dark")}>Toggle theme</button></header>
@@ -216,7 +216,7 @@ function App(){
  <div className="moveLegend"><span className="book">📖 Book</span><span className="brilliant">✦ Brilliant</span><span className="best">✓ Best</span><span className="excellent">★ Excellent</span><span className="good">＋ Good</span><span className="average">= Average</span><span className="blunder">‼ Blunder</span><span className="mistake">! Mistake</span><span className="inaccuracy">?! Inaccuracy</span></div>
  {current&&<div className="details"><b>Move {Math.ceil(ply/2)}: {current}</b>{currentInsights.length>0&&<div className="insightTags">{currentInsights.map(tag=><span key={tag}>{tag}</span>)}</div>}{scores[ply-1]?.best&&<p>Engine best move: {scores[ply-1].best}</p>}{scores[ply-1]?.pv?.length>0&&<p className="muted">Line: {scores[ply-1].pv.slice(0,8).join(" ")}</p>}</div>}
  <p className="muted">Move labels are evaluation-loss estimates, not Chess.com proprietary classifications.</p></div></section>
- <section className="panel library"><div className="row"><h3>Game library ({games.length})</h3><input value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Search players or dates"/></div>{filtered.length?filtered.map(g=><button className="game" key={g.id} onClick={()=>{setSelected(g);setPgn(g.pgn);setPly(0);setScores([]);setLabels([]);setOpeningAtPly([]);}}><b>{g.white} vs {g.black}</b><span>{g.date} · {g.speed} · {g.result}</span></button>):<p className="muted">No games yet. Fetch a username or import PGN.</p>}</section>
+ <section className="panel library"><div className="row"><h3>Game library ({games.length})</h3><input value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Search players or dates"/></div>{filtered.length?filtered.map(g=><button className="game" key={g.id} onClick={()=>{setSelected(g);setPgn(g.pgn);setPly(0);setScores([]);setLabels([]);setMoveLosses([]);setOpeningAtPly([]);}}><b>{g.white} vs {g.black}</b><span>{g.date} · {g.speed} · {g.result}</span></button>):<p className="muted">No games yet. Fetch a username or import PGN.</p>}</section>
  <footer>Reviews are not artificially capped. Analysis speed and maximum practical depth depend on your device. Chess.com accuracy is proprietary; this app reports its own engine-based estimates.</footer>
  </main></div>;
 }
