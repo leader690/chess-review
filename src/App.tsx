@@ -5,7 +5,7 @@ import { openingBook, findOpening, getPositionBook } from "@chess-openings/eco.j
 type Game = { id:string; pgn:string; white:string; black:string; date:string; result:string; speed:string };
 type Score = { cp:number; mate:number|null; best:string; pv:string[]; depth:number; terminal?:"checkmate"|"draw"|null; winner?:"w"|"b"|null };
 type Opening = { name:string; eco:string; moves:string };
-type MoveReview = { loss:number; bestMove:string; bestPv:string[]; playedPv:string[]; best:Score; played:Score };
+type MoveReview = { loss:number; winLoss:number; bestMove:string; bestPv:string[]; playedPv:string[]; best:Score; played:Score };
 let openingDataPromise:Promise<{data:any;positions:any}>|null=null;
 async function getOpeningData(){
  if(!openingDataPromise) openingDataPromise=openingBook().then(data=>({data,positions:getPositionBook(data)})).catch(error=>{openingDataPromise=null;throw error;});
@@ -51,19 +51,21 @@ function classifyMoves(sans:string[],bookMoves:boolean[],reviews:MoveReview[],fe
   const legal=replay.moves({verbose:true});
   const move=replay.move(san);
   const review=reviews[i];
-  const loss=review?.loss??10000;
+  const winLoss=review?.winLoss??100;
   const forced=legal.length===1;
-  const isBrilliant=!!review&&!forced&&review.bestMove===uci(move)&&loss<=20&&isSacrifice(fens[i],uci(move));
+  const isBrilliant=!!review&&!forced&&review.bestMove===uci(move)&&winLoss<=0.5&&isSacrifice(fens[i],uci(move));
   if(replay.isCheckmate())return "Best";
   if(bookMoves[i])return "Book";
   if(isBrilliant)return "Brilliant";
   if(forced)return "Best";
-  if(loss<=10)return "Best";
-  if(loss<=25)return "Excellent";
-  if(loss<=50)return "Good";
-  if(loss<=100)return "Average";
-  if(loss<=200)return "Inaccuracy";
-  if(loss<=400)return "Mistake";
+  // Classify by expected-score loss, not raw centipawns. A large centipawn
+  // change in an already decisive position should not automatically be a blunder.
+  if(winLoss<=0.2)return "Best";
+  if(winLoss<=0.5)return "Excellent";
+  if(winLoss<=1.5)return "Good";
+  if(winLoss<=3)return "Average";
+  if(winLoss<=6)return "Inaccuracy";
+  if(winLoss<=12)return "Mistake";
   return "Blunder";
  });
 }
@@ -286,9 +288,12 @@ function App(){
     const bestMover=scoreToMoverCp(best);
     const playedMover=scoreToMoverCp(played);
     const loss=Math.max(0,bestMover-playedMover);
+    const winLoss=Math.max(0,whiteWinPercent(bestMover)-whiteWinPercent(playedMover));
     losses.push(loss);
-    reviews.push({loss,bestMove:best.best,bestPv:best.pv,playedPv:played.pv,best,played});
-    all.push({...best,cp:turn==="w"?best.cp:-best.cp,mate:best.mate===null?null:(turn==="w"?best.mate:-best.mate),terminal:null,winner:null});
+    reviews.push({loss,winLoss,bestMove:best.best,bestPv:best.pv,playedPv:played.pv,best,played});
+    // Display the evaluation of the move that was actually played, not the
+    // engine's preferred move from the position before it.
+    all.push({...played,cp:turn==="w"?played.cp:-played.cp,mate:played.mate===null?null:(turn==="w"?played.mate:-played.mate),terminal:null,winner:null});
     setScores([...all]);
     setProgress(Math.round((i+1)/(gamePositions.moves.length+1)*100));
    }
@@ -352,7 +357,7 @@ function App(){
  <div className="moveLegend"><span className="book">📖 Book</span><span className="brilliant">✦ Brilliant</span><span className="best">✓ Best</span><span className="excellent">★ Excellent</span><span className="good">＋ Good</span><span className="average">= Average</span><span className="blunder">‼ Blunder</span><span className="mistake">! Mistake</span><span className="inaccuracy">?! Inaccuracy</span></div>
  {current&&<div className="details"><b>Move {Math.ceil(ply/2)}: {current}</b>{currentInsights.length>0&&<div className="insightTags">{currentInsights.map(tag=><span key={tag}>{tag}</span>)}</div>}
  <div className="reviewExplanation"><b>Why was this {currentLabel||"move"}?</b><p>{explainReview(gamePositions!.fens[ply-1],gamePositions!.moveDetails[ply-1].uci,currentReview,currentLabel||"Average")}</p>
- {currentReview&&<div className="reviewMetrics"><span>Best move: <b>{moveSan(gamePositions!.fens[ply-1],currentReview.bestMove)}</b></span><span>Estimated loss: <b>{(currentReview.loss/100).toFixed(2)} pawns</b></span></div>}
+ {currentReview&&<div className="reviewMetrics"><span>Best move: <b>{moveSan(gamePositions!.fens[ply-1],currentReview.bestMove)}</b></span><span>Centipawn loss: <b>{(currentReview.loss/100).toFixed(2)} pawns</b></span><span>Win-probability loss: <b>{currentReview.winLoss.toFixed(2)}%</b></span></div>}
  {currentReview&&currentReview.bestPv.length>0&&<p className="muted"><b>Best continuation:</b> {pvToSan(gamePositions!.fens[ply-1],currentReview.bestPv)}</p>}{currentReview&&currentReview.playedPv.length>0&&<p className="muted"><b>What happened in the game:</b> {pvToSan(gamePositions!.fens[ply-1],currentReview.playedPv)}</p>}
  </div>
  {currentThreats.length>0&&<div className="threatPanel"><b>Threats on this position</b><p className="muted">Yellow arrows point from the attacking piece to the threatened piece.</p>{currentThreats.map((t,i)=><p key={i}>{t.piece==="k"?"King":pieceName(t.piece)} on {t.from} attacks {t.targetPiece==="k"?"the king":pieceName(t.targetPiece)+" on "+t.target}{t.defenders===0?" (undefended)":t.attackers>t.defenders?" (outnumbered)":""}.</p>)}</div>}
