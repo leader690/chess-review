@@ -19,11 +19,11 @@ function fromPgn(pgn:string):Game {
  return {id:crypto.randomUUID(),pgn,white:h.White||"White",black:h.Black||"Black",date:h.Date||"",result:h.Result||"*",speed:h.TimeControl||"Unknown"};
 }
 function positions(pgn:string) {
- const c=new Chess(); c.loadPgn(pgn); const sans=c.history(); const r=new Chess(); const fens=[r.fen()];
+ const c=new Chess(); c.loadPgn(pgn); const verbose=c.history({verbose:true}); const sans=verbose.map(m=>m.san); const r=new Chess(); const fens=[r.fen()];
  for(const san of sans){r.move(san);fens.push(r.fen());}
- return {fens,moves:sans};
+ return {fens,moves:sans,moveDetails:verbose.map(m=>({from:m.from,to:m.to,uci:uci(m)}))};
 }
-function classifyMoves(sans:string[],scores:Score[],bookMoves:boolean[],fens:string[]) {
+function classifyMoves(sans:string[],scores:Score[],bookMoves:boolean[]) {
  const replay=new Chess();
  return sans.map((san,i)=>{
   const before=scores[i]?.cp??0, after=scores[i+1]?.cp??0;
@@ -60,7 +60,7 @@ function App(){
  const [filter,setFilter]=useState(""); const [theme,setTheme]=useState("dark");
  const [archives,setArchives]=useState(0); const worker=useRef<Worker|null>(null);
  const cancel=useRef(false); const pending=useRef<((s:Score)=>void)|null>(null);
- const latest=useRef<Score>({cp:0,best:"",pv:[],depth:0});
+ const latest=useRef<Score>({cp:0,mate:null,best:"",pv:[],depth:0});
  useEffect(()=>{try{const d=JSON.parse(localStorage.getItem(STORE)||"[]");setGames(d);}catch{}},[]);
  useEffect(()=>{localStorage.setItem(STORE,JSON.stringify(games));},[games]);
  useEffect(()=>()=>worker.current?.terminate(),[]);
@@ -124,7 +124,7 @@ function App(){
     all.push({...raw,cp:turn==="w"?raw.cp:-raw.cp,mate:raw.mate===null?null:(turn==="w"?raw.mate:-raw.mate)});setScores([...all]);setProgress(Math.round((i+1)/gamePositions.fens.length*100));
    }
    if(!cancel.current&&all.length===gamePositions.fens.length){
-    setLabels(classifyMoves(gamePositions.moves,all,bookMoves,gamePositions.fens));
+    setLabels(classifyMoves(gamePositions.moves,all,bookMoves));
     setStatus("Review complete — "+all.length+" positions analyzed.");
    }else setStatus("Analysis stopped. Start again to rerun.");
   }catch(e){setError(e instanceof Error?e.message:"Stockfish failed.");setStatus("Analysis failed");}
