@@ -183,8 +183,8 @@ function moveInsights(fen:string,moveUci:string,loss:number){
  game.board().forEach((row,r)=>row.forEach((piece,file)=>{
   if(!piece||piece.color!==mover||piece.type==="k")return;
   const square=String.fromCharCode(97+file)+(8-r);
-  const attacks=game.attackers(square as any,enemy).length;
-  const guards=game.attackers(square as any,mover).length;
+  const attacks=legalAttackers(game.fen(),square,enemy).length;
+  const guards=legalAttackers(game.fen(),square,mover).length;
   if(attacks>0&&guards<attacks)vulnerable.push(square);
  }));
  if(legal.length===1)tags.push("Forced move");
@@ -195,22 +195,22 @@ function moveInsights(fen:string,moveUci:string,loss:number){
  if(game.isCheckmate())tags.push("Checkmate");
  else if(game.isCheck())tags.push("Check");
  const value=({p:1,n:3,b:3,r:5,q:9,k:100} as Record<string,number>)[move.piece]||0;
- const attacked=game.attackers(move.to,enemy).length;
- const defended=game.attackers(move.to,mover).length;
+ const attacked=legalAttackers(game.fen(),move.to,enemy).length;
+ const defended=legalAttackers(game.fen(),move.to,mover).length;
  if(!game.isCheckmate()&&value>=3&&attacked>defended&&loss<=25)tags.push("Sound sacrifice");
  const defensive= vulnerable.some(square=>{
   const target=square===move.from?move.to:square;
   const piece=game.get(target as any);
   if(!piece||piece.color!==mover)return false;
-  const enemyAttacks=game.attackers(target as any,enemy).length;
-  const friendlyDefenders=game.attackers(target as any,mover).length;
+  const enemyAttacks=legalAttackers(game.fen(),target,enemy).length;
+  const friendlyDefenders=legalAttackers(game.fen(),target,mover).length;
   return enemyAttacks===0||friendlyDefenders>=enemyAttacks;
  });
  if(defensive)tags.push("Defensive resource");
  const createsMajorThreat=game.board().some((row,r)=>row.some((piece,file)=>{
   if(!piece||piece.color!==enemy||(piece.type!=="q"&&piece.type!=="r"))return false;
   const square=String.fromCharCode(97+file)+(8-r);
-  return game.attackers(square as any,mover).includes(move.to)&&game.attackers(square as any,mover).length>game.attackers(square as any,enemy).length;
+  return legalAttackers(game.fen(),square,mover).includes(move.to)&&legalAttackers(game.fen(),square,mover).length>legalAttackers(game.fen(),square,enemy).length;
  }));
  if(createsMajorThreat)tags.push("Creates threat");
  return tags;
