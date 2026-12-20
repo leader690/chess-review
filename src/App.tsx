@@ -228,8 +228,16 @@ function App(){
   if(worker.current){resolve();return;}
   setStatus("Loading Stockfish 19 WASM…");
   const w=new Worker("/engine/stockfish-19-lite-single.js"); worker.current=w;
-  const timeout=window.setTimeout(()=>reject(new Error("Stockfish initialization timed out.")),30000);
-  w.onerror=()=>{clearTimeout(timeout);reject(new Error("Stockfish worker failed to load."));};
+  const timeout=window.setTimeout(()=>{
+   if(worker.current===w){w.terminate();worker.current=null;}
+   reject(new Error("Stockfish initialization timed out. Please retry analysis."));
+  },30000);
+  w.onerror=()=>{
+   clearTimeout(timeout);
+   if(worker.current===w)worker.current=null;
+   w.terminate();
+   reject(new Error("Stockfish worker failed to load. Please retry analysis."));
+  };
   w.onmessage=(e:MessageEvent<string>)=>{
    const line=String(e.data);
    if(line==="uciok")w.postMessage("isready");
@@ -245,9 +253,16 @@ function App(){
   };
   w.postMessage("uci");
  });
- const search=(fen:string,searchMove?:string)=>new Promise<Score>(resolve=>{
-  if(!worker.current)throw new Error("Engine is not ready");
-  latest.current={cp:0,mate:null,best:"",pv:[],depth:0};pending.current=resolve;
+ const search=(fen:string,searchMove?:string)=>new Promise<Score>((resolve,reject)=>{
+  if(!worker.current){reject(new Error("Engine is not ready. Run analysis again."));return;}
+  latest.current={cp:0,mate:null,best:"",pv:[],depth:0};
+  const timeout=window.setTimeout(()=>{
+   if(pending.current===finish)pending.current=null;
+   worker.current?.postMessage("stop");
+   reject(new Error("Stockfish search timed out. Try a lower depth or run analysis again."));
+  },120000);
+  const finish=(score:Score)=>{clearTimeout(timeout);resolve(score);};
+  pending.current=finish;
   worker.current.postMessage("position fen "+fen);
   worker.current.postMessage("go depth "+depth+(searchMove?" searchmoves "+searchMove:""));
  });
