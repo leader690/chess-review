@@ -39,6 +39,10 @@ function scoreToMoverCp(score:Score){
  if(score.mate!==null)return score.mate>0?30000-Math.abs(score.mate)*100:-30000+Math.abs(score.mate)*100;
  return score.cp;
 }
+function scoreToWinPercent(score:Score){
+ if(score.mate!==null)return score.mate>0?100:0;
+ return whiteWinPercent(score.cp);
+}
 function isSacrifice(fen:string,moveUci:string){
  const game=new Chess(fen);
  const move=game.move({from:moveUci.slice(0,2),to:moveUci.slice(2,4),promotion:moveUci[4]});
@@ -288,7 +292,7 @@ function App(){
     const bestMover=scoreToMoverCp(best);
     const playedMover=scoreToMoverCp(played);
     const loss=Math.max(0,bestMover-playedMover);
-    const winLoss=Math.max(0,whiteWinPercent(bestMover)-whiteWinPercent(playedMover));
+    const winLoss=Math.max(0,scoreToWinPercent(best)-scoreToWinPercent(played));
     losses.push(loss);
     reviews.push({loss,winLoss,bestMove:best.best,bestPv:best.pv,playedPv:played.pv,best,played});
     // Display the evaluation of the move that was actually played, not the
@@ -363,7 +367,7 @@ function App(){
  <div className="moves">{moveNames.map((m,i)=><button key={i} className={ply===i+1?"active":""} onClick={()=>setPly(i+1)}>{Math.floor(i/2)+1}{i%2===0?".":"…"} {m} {labels[i]&&<span className={"moveBadge "+labels[i].toLowerCase()} title={labels[i]}>{moveIcon(labels[i])&&<i>{moveIcon(labels[i])}</i>}{labels[i]}</span>}</button>)}</div>
  <div className="moveLegend"><span className="book">📖 Book</span><span className="brilliant">✦ Brilliant</span><span className="best">✓ Best</span><span className="excellent">★ Excellent</span><span className="good">＋ Good</span><span className="average">= Average</span><span className="blunder">‼ Blunder</span><span className="mistake">! Mistake</span><span className="inaccuracy">?! Inaccuracy</span></div>
 
- <p className="muted">Move labels are evaluation-loss estimates, not Chess.com proprietary classifications.</p></div></section>
+ <p className="muted">Move labels estimate expected-score loss from Stockfish analysis; they are not Chess.com proprietary classifications.</p></div></section>
  <section className="panel library"><div className="row"><h3>Game library ({games.length})</h3><input value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Search players or dates"/></div>{filtered.length?filtered.map(g=><button className="game" key={g.id} onClick={()=>{setSelected(g);setPgn(g.pgn);setPly(0);setScores([]);setLabels([]);setMoveLosses([]);setMoveReviews([]);setOpeningAtPly([]);}}><b>{g.white} vs {g.black}</b><span>{g.date} · {g.speed} · {g.result}</span></button>):<p className="muted">No games yet. Fetch a username or import PGN.</p>}</section>
  <footer>Reviews are not artificially capped. Analysis speed and maximum practical depth depend on your device. Chess.com accuracy is proprietary; this app reports its own engine-based estimates.</footer>
  </main></div>;
