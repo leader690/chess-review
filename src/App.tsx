@@ -84,13 +84,6 @@ function uciArrow(move:string,color:string,kind:string){if(!move||move.length<4)
 function moveSan(fen:string,moveUci:string){
  try{const game=new Chess(fen);const m=game.move({from:moveUci.slice(0,2),to:moveUci.slice(2,4),promotion:moveUci[4]});return m?.san||moveUci;}catch{return moveUci;}
 }
-function pvToSan(fen:string,pv:string[]){
- const game=new Chess(fen),out:string[]=[];
- for(const move of pv.slice(0,8)){
-  try{const played=game.move({from:move.slice(0,2),to:move.slice(2,4),promotion:move[4]});if(!played)break;out.push(played.san);}catch{break;}
- }
- return out.join(" ");
-}
 export function legalAttackers(fen:string,target:string,color:"w"|"b"){
  const fields=fen.split(/\s+/);fields[1]=color;
  try{
