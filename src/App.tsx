@@ -162,6 +162,7 @@ export function describeMoveImpact(fen:string,moveUci:string,actor:"you"|"oppone
 }
 export function explainReview(fen:string,move:string,review:MoveReview|undefined,label:string){
  const playedSan=moveSan(fen,move);
+ const opponent=(fen.split(/\\s+/)[1] as "w"|"b")==="w"?"b":"w";
  if(!review||!review.bestMove)return "Your move was "+playedSan+". Stockfish has not supplied a completed comparison for this move yet. Run Analyze game and wait for the review to finish.";
  const bestSan=moveSan(fen,review.bestMove);
  const afterPlayed=new Chess(fen);
