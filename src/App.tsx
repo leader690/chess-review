@@ -172,11 +172,12 @@ function App(){
    const line=String(e.data);
    if(line==="uciok")w.postMessage("isready");
    if(line==="readyok"){clearTimeout(timeout);setStatus("Stockfish 19 ready");resolve();}
-   if(line.startsWith("info ")){
+   if(line.startsWith("info ")&&!/\b(?:lowerbound|upperbound)\b/.test(line)){
     const cp=Number(line.match(/score cp (-?\d+)/)?.[1]||0);
     const mate=line.match(/score mate (-?\d+)/);
     const pv=line.match(/pv (.+)$/)?.[1]?.trim().split(/\s+/)||[];
-    latest.current={cp:mate?Math.sign(Number(mate[1]))*10000:cp,mate:mate?Number(mate[1]):null,best:pv[0]||"",pv,depth:Number(line.match(/depth (\d+)/)?.[1]||0)};
+    const infoDepth=Number(line.match(/depth (\d+)/)?.[1]||0);
+    if(infoDepth>=latest.current.depth)latest.current={cp:mate?Math.sign(Number(mate[1]))*10000:cp,mate:mate?Number(mate[1]):null,best:pv[0]||"",pv,depth:infoDepth};
    }
    if(line.startsWith("bestmove ")){pending.current?.({...latest.current,best:line.split(/\s+/)[1]||""});pending.current=null;}
   };
