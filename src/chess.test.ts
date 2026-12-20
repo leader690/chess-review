@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Chess } from "chess.js";
-import { describeMoveImpact, explainReview, legalAttackers, threatsAfterMove } from "./App";
+import { classifyMoves, describeMoveImpact, explainReview, isBrilliantMove, legalAttackers, threatsAfterMove } from "./App";
 
 describe("chess rules and PGN", () => {
   it("starts with 20 legal moves", () => {
@@ -70,5 +70,39 @@ describe("move coaching explanations", () => {
     expect(explanation).toContain("Stockfish's top choice was");
     expect(explanation).toContain("Estimated cost of the move");
     expect(explanation).toContain("Training takeaway");
+  });
+});
+
+describe("brilliant move classification", () => {
+  const sacrificeFen = "k2r4/8/8/3p4/8/8/8/3R3K w - - 0 1";
+
+  it("does not call a sacrifice brilliant when the resulting evaluation is still losing", () => {
+    const review = {
+      loss: 0, winLoss: 0.1, bestMove: "d1d5", bestPv: ["d1d5"],
+      playedPv: ["d1d5"], alternatives: [],
+      best: {cp: -70, mate: null, best: "d1d5", pv: ["d1d5"], depth: 16},
+      played: {cp: -80, mate: null, best: "d1d5", pv: ["d1d5"], depth: 16}
+    };
+    expect(isBrilliantMove(sacrificeFen, "d1d5", review)).toBe(false);
+  });
+
+  it("allows a sound sacrifice to be brilliant when it leaves a clear advantage", () => {
+    const review = {
+      loss: 0, winLoss: 0.1, bestMove: "d1d5", bestPv: ["d1d5"],
+      playedPv: ["d1d5"], alternatives: [],
+      best: {cp: 160, mate: null, best: "d1d5", pv: ["d1d5"], depth: 16},
+      played: {cp: 150, mate: null, best: "d1d5", pv: ["d1d5"], depth: 16}
+    };
+    expect(isBrilliantMove(sacrificeFen, "d1d5", review)).toBe(true);
+  });
+
+  it("keeps a genuinely costly sacrifice classified as a mistake", () => {
+    const review = {
+      loss: 850, winLoss: 8.5, bestMove: "h1g1", bestPv: ["h1g1"],
+      playedPv: ["d1d5"], alternatives: [],
+      best: {cp: 20, mate: null, best: "h1g1", pv: ["h1g1"], depth: 16},
+      played: {cp: -80, mate: null, best: "d1d5", pv: ["d1d5"], depth: 16}
+    };
+    expect(classifyMoves(["Rxd5"], [false], [review], [sacrificeFen])).toEqual(["Mistake"]);
   });
 });
