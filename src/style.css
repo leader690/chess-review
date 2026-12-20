@@ -28,3 +28,16 @@
 
 .insightTags{display:flex;flex-wrap:wrap;gap:6px;margin:9px 0}
 .insightTags span{font-size:11px;font-weight:700;padding:4px 8px;border-radius:7px;background:var(--panel2);border:1px solid var(--line);color:var(--accent)}
+
+.reviewExplanation{margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
+.reviewExplanation>p{margin:7px 0;line-height:1.55}
+.reviewMetrics{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px}
+.reviewMetrics span{font-size:11px;color:var(--muted);padding:6px 8px;background:var(--panel);border-radius:7px}
+.reviewMetrics b{color:var(--accent)}
+.threatPanel{margin-top:10px;padding:10px;border-left:3px solid #fbbf24;background:var(--panel2);border-radius:7px}
+.threatPanel p{font-size:12px;margin:6px 0 0;color:var(--muted)}
+.arrowLegend{display:flex;gap:9px;flex-wrap:wrap;margin-top:10px}
+.arrowLegend span{display:inline-flex;align-items:center;gap:4px;font-size:10px;color:var(--muted)}
+.arrowLegend i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.playedDot{background:#38bdf8}.bestDot{background:#4ade80}.replyDot{background:#fb7185}.threatDot{background:#fbbf24}
+.boardArrows{position:absolute;inset:0;width:100%;height:100%;z-index:5;pointer-events:none;overflow:visible}
