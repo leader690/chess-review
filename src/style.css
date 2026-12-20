@@ -49,3 +49,25 @@
 .evaluationGraph svg{display:block;width:100%;height:100px;overflow:visible}
 .graphAxis{display:flex;justify-content:space-between;margin-top:2px}
 @media(max-width:760px){.evaluationGraph svg{height:86px}.graphHeading{align-items:flex-start;flex-direction:column;gap:3px}}
+
+/* Game summary and multi-line engine coaching */
+.gameSummary{display:grid;gap:14px}
+.summaryTitle{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.summaryTitle h3{margin:0 0 3px}
+.summaryTitle p{margin:0}
+.summaryDepth{font-size:11px;color:var(--muted);border:1px solid var(--line);padding:4px 8px;border-radius:7px}
+.summaryPlayers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.summaryPlayer{display:grid;gap:6px;background:var(--panel2);border:1px solid var(--line);padding:12px;border-radius:10px;min-width:0}
+.summaryPlayer strong{font-size:25px;color:var(--accent)}
+.summaryPlayer small{font-size:11px;color:var(--muted)}
+.summaryMeter{height:7px;background:var(--line);border-radius:8px;overflow:hidden}
+.summaryMeter span{display:block;height:100%;background:var(--accent);border-radius:8px}
+.criticalMoments,.engineLines{display:grid;gap:7px;margin-top:8px}
+.criticalMoments>button{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center;text-align:left;background:var(--panel2);border:1px solid var(--line);padding:9px 11px;border-radius:8px;color:var(--text)}
+.criticalMoments>button small{grid-column:1/-1;color:var(--muted);font-size:11px}
+.engineLine{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:9px;align-items:start;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
+.engineLine>span{color:var(--muted);font-size:11px;padding-top:2px}
+.engineLine>div{display:grid;gap:3px;min-width:0}
+.engineLine small{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.engineLine strong{font-variant-numeric:tabular-nums}
+@media(max-width:600px){.summaryPlayers{grid-template-columns:1fr}.summaryTitle{align-items:center}.criticalMoments>button{grid-template-columns:minmax(0,1fr) auto}}
