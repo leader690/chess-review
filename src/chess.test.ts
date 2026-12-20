@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Chess } from "chess.js";
+import { legalAttackers, threatsAfterMove } from "./App";
 
 describe("chess rules and PGN", () => {
   it("starts with 20 legal moves", () => {
@@ -26,5 +27,22 @@ describe("chess rules and PGN", () => {
   it("rejects an illegal move sequence", () => {
     const game = new Chess();
     expect(() => game.move("e5")).toThrow();
+  });
+});
+
+describe("tactical threat detection", () => {
+  it("does not count a pinned rook as a legal attacker", () => {
+    const fen = "4k3/3Qr3/8/8/8/8/8/4R1K1 b - - 0 1";
+    expect(legalAttackers(fen, "d7", "b")).not.toContain("e7");
+  });
+
+  it("finds a legal attack on an undefended queen", () => {
+    const fen = "4k3/8/8/3q4/8/8/8/3RK2R w - - 0 1";
+    expect(legalAttackers(fen, "d5", "w")).toContain("d1");
+  });
+
+  it("returns no tactical arrows for a quiet starting position", () => {
+    const game = new Chess();
+    expect(threatsAfterMove(game.fen())).toEqual([]);
   });
 });
