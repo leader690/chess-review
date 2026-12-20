@@ -140,7 +140,7 @@ function describeMoveImpact(fen:string,moveUci:string,actor:"you"|"opponent"){
  }catch{return "";}
 }
 function explainReview(fen:string,move:string,review:MoveReview|undefined,label:string){
- if(!review)return "Run Analyze game to get the engine's best move and principal variation.";
+ if(!review){const impact=describeMoveImpact(fen,move,"you");return "Move "+moveSan(fen,move)+". "+(impact||"This move was played in the current position.")+" Stockfish comparison data is missing for this move. Run Analyze game again to calculate the best alternative and evaluation loss.";}
  const best=moveSan(fen,review.bestMove);
  const loss=(review.loss/100).toFixed(2);
  const afterPlayed=new Chess(fen);
@@ -304,7 +304,7 @@ function App(){
     setScores([...all]);
     setProgress(Math.round((i+1)/(gamePositions.moves.length+1)*100));
    }
-   if(!cancel.current&&all.length===gamePositions.moves.length){
+   if(!cancel.current&&all.length===gamePositions.fens.length){
     const terminal=gamePositions.terminal[gamePositions.moves.length];
     if(terminal.type==="checkmate"){
      all[all.length-1]={cp:terminal.winner==="w"?30000:-30000,mate:null,best:"",pv:[],depth:0,terminal:"checkmate",winner:terminal.winner};
@@ -313,7 +313,7 @@ function App(){
     }
     setScores(all);
    }
-   if(!cancel.current&&all.length===gamePositions.fens.length){
+   if(!cancel.current&&reviews.length===gamePositions.moves.length){
     setMoveLosses(losses);
     setMoveReviews(reviews);
     setLabels(classifyMoves(gamePositions.moves,bookMoves,reviews,gamePositions.fens));
@@ -352,7 +352,7 @@ function App(){
  <marker id="arrow-best" markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto"><path d="M0 0 L5 2.5 L0 5 Z" fill="#4ade80"/></marker>
  <marker id="arrow-reply" markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto"><path d="M0 0 L5 2.5 L0 5 Z" fill="#fb7185"/></marker>
  <marker id="arrow-threat" markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto"><path d="M0 0 L5 2.5 L0 5 Z" fill="#fbbf24"/></marker>
- </defs>{boardArrows.map((arrow,i)=><line key={i} x1={arrow.x1} y1={arrow.y1} x2={arrow.x2} y2={arrow.y2} stroke={arrow.color} strokeWidth="1.7" strokeLinecap="round" markerEnd={"url(#arrow-"+arrow.kind+")"} opacity=".9"/>)}</svg>}
+ </defs>{boardArrows.map((arrow,i)=><line key={i} x1={arrow.x1} y1={arrow.y1} x2={arrow.x2} y2={arrow.y2} stroke={arrow.color} strokeWidth="2.8" strokeLinecap="round" markerEnd={"url(#arrow-"+arrow.kind+")"} opacity="1"/>)}</svg>}
  </div></div>
  <div className="controls"><button onClick={()=>setPly(0)}>⏮</button><button onClick={()=>setPly(Math.max(0,ply-1))}>←</button><span>{ply} / {moveNames.length}</span><button onClick={()=>setPly(Math.min(moveNames.length,ply+1))}>→</button><button onClick={()=>setPly(moveNames.length)}>⏭</button></div><p className="muted">{evalNow?.terminal==="checkmate"?"Checkmate — "+(evalNow.winner==="w"?"White":"Black")+" wins":evalNow?.terminal==="draw"?"Draw — 0.00":evalNow?(evalNow.mate!==null?"Mate in "+Math.abs(evalNow.mate)+" for "+(evalNow.mate>0?"White":"Black"):(evalNow.cp/100).toFixed(2))+" (White perspective":"Engine evaluation appears after analysis."}</p> </div>
  <section className="panel moveCoach">
