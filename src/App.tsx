@@ -81,13 +81,24 @@ function pvToSan(fen:string,pv:string[]){
 }
 function threatsAfterMove(fen:string){
  const game=new Chess(fen),attacker=game.turn()==="w"?"b":"w",targets=game.turn();
- const out:{from:string;to:string;piece:string;target:string;targetPiece:string}[]=[];
+ const out:{from:string;to:string;piece:string;target:string;targetPiece:string;attackers:number;defenders:number}[]=[];
  game.board().forEach((row,r)=>row.forEach((piece,file)=>{
   if(!piece||piece.color!==targets)return;
   const to=String.fromCharCode(97+file)+(8-r);
-  game.attackers(to as any,attacker).forEach(from=>{const source=game.get(from);if(source)out.push({from,to,piece:source.type,target:to,targetPiece:piece.type});});
+  const attackers=game.attackers(to as any,attacker);
+  const defenders=game.attackers(to as any,targets);
+  // Only show a tactical threat when the target is checked or is attacked
+  // more times than it is defended. This avoids drawing arrows for harmless attacks.
+  if(!game.isCheck()&&attackers.length<=defenders.length)return;
+  attackers.forEach(from=>{
+   const source=game.get(from);
+   if(source)out.push({from,to,piece:source.type,target:to,targetPiece:piece.type,attackers:attackers.length,defenders:defenders.length});
+  });
  }));
- return out.slice(0,4);
+ const value=(piece:string)=>({k:100,q:9,r:5,b:3,n:3,p:1} as Record<string,number>)[piece]||0;
+ // Put the most important and least defended targets first; limit clutter on the board.
+ out.sort((a,b)=>(value(b.targetPiece)-value(a.targetPiece))||(a.defenders-b.defenders)||(b.attackers-a.attackers));
+ return out.slice(0,3);
 }
 function pieceName(type:string){
  return ({p:"pawn",n:"knight",b:"bishop",r:"rook",q:"queen",k:"king"} as Record<string,string>)[type]||"piece";
@@ -344,7 +355,7 @@ function App(){
  {currentReview&&<div className="reviewMetrics"><span>Best move: <b>{moveSan(gamePositions!.fens[ply-1],currentReview.bestMove)}</b></span><span>Estimated loss: <b>{(currentReview.loss/100).toFixed(2)} pawns</b></span></div>}
  {currentReview&&currentReview.bestPv.length>0&&<p className="muted"><b>Best continuation:</b> {pvToSan(gamePositions!.fens[ply-1],currentReview.bestPv)}</p>}{currentReview&&currentReview.playedPv.length>0&&<p className="muted"><b>What happened in the game:</b> {pvToSan(gamePositions!.fens[ply-1],currentReview.playedPv)}</p>}
  </div>
- {currentThreats.length>0&&<div className="threatPanel"><b>Threats on this position</b>{currentThreats.map((t,i)=><p key={i}>{t.piece==="k"?"King":t.piece.toUpperCase()} on {t.from} attacks {t.targetPiece==="k"?"the king":t.targetPiece.toUpperCase()+" on "+t.target}.</p>)}</div>}
+ {currentThreats.length>0&&<div className="threatPanel"><b>Threats on this position</b><p className="muted">Yellow arrows point from the attacking piece to the threatened piece.</p>{currentThreats.map((t,i)=><p key={i}>{t.piece==="k"?"King":pieceName(t.piece)} on {t.from} attacks {t.targetPiece==="k"?"the king":pieceName(t.targetPiece)+" on "+t.target}{t.defenders===0?" (undefended)":t.attackers>t.defenders?" (outnumbered)":""}.</p>)}</div>}
  <div className="arrowLegend"><span><i className="playedDot"/>Played move</span><span><i className="bestDot"/>Engine best move</span><span><i className="replyDot"/>Opponent reply</span><span><i className="threatDot"/>Threat</span></div>
  </div>}
  <p className="muted">Move labels are evaluation-loss estimates, not Chess.com proprietary classifications.</p></div></section>
