@@ -156,13 +156,14 @@ export function describeMoveImpact(fen:string,moveUci:string,actor:"you"|"oppone
   const top=targets[0];
   if(top)statements.push("creates a legal attack on "+victim+" "+pieceName(top.piece)+" at "+top.square+(top.defenders===0?", which is undefended":", with "+top.attackers+" attacker(s) against "+top.defenders+" defender(s)"));
   const checks=game.moves({verbose:true}).filter(m=>m.san.includes("+")||m.san.includes("#"));
-  if(moved.san.includes("+")===false&&checks.length>0)statements.push("leaves the opponent facing "+checks.length+" legal checking continuation(s)");
-  return moved.san+(statements.length?" "+statements.join("; ")+".":" does not create an immediate check or profitable capture; its value is mainly positional.");
+  if(moved.san.includes("+")===false&&checks.length>0)statements.push("allows the opponent "+checks.length+" legal checking continuation(s)");
+  return statements.length?moved.san+" "+statements.join("; ")+".":"";
  }catch{return "";}
 }
 export function explainReview(fen:string,move:string,review:MoveReview|undefined,label:string){
  const playedSan=moveSan(fen,move);
- const opponent=(fen.split(/\s+/)[1] as "w"|"b")==="w"?"b":"w";
+ const mover=fen.split(/\s+/)[1] as "w"|"b";
+ const opponent=mover==="w"?"b":"w";
  if(!review||!review.bestMove)return "Your move was "+playedSan+". Stockfish has not supplied a completed comparison for this move yet. Run Analyze game and wait for the review to finish.";
  const bestSan=moveSan(fen,review.bestMove);
  const afterPlayed=new Chess(fen);
@@ -176,8 +177,8 @@ export function explainReview(fen:string,move:string,review:MoveReview|undefined
  const newTargets=afterTargets.filter(t=>!beforeTargets.some(old=>old.square===t.square&&old.piece===t.piece));
  const bestPosition=new Chess(fen);
  bestPosition.move({from:review.bestMove.slice(0,2),to:review.bestMove.slice(2,4),promotion:review.bestMove[4]});
- const bestTargets=tacticalTargets(bestPosition.fen(),opponent);
- const lostThreats=beforeTargets.filter(t=>!afterTargets.some(next=>next.square===t.square&&next.piece===t.piece));
+ const bestTargets=tacticalTargets(bestPosition.fen(),mover);
+ const neutralizedThreats=beforeTargets.filter(t=>!afterTargets.some(next=>next.square===t.square&&next.piece===t.piece));
  const labelText=label==="Blunder"?"Major error":label==="Mistake"?"Mistake":label==="Inaccuracy"?"Inaccuracy":label==="Average"?"Playable, but not the most accurate":label==="Good"?"Good move":label==="Excellent"?"Strong move":label==="Best"?"Best move":label==="Brilliant"?"Brilliant move":"Move review";
  const lines=[labelText+": "+playedSan+" was played. Stockfish's top choice was "+bestSan+"."];
  if(played.san.includes("#"))lines.push("This move checkmates, so it is a decisive winning move; it must never be labelled a blunder.");
@@ -188,13 +189,17 @@ export function explainReview(fen:string,move:string,review:MoveReview|undefined
   lines.push("New tactical danger: your move allows the opponent to attack your "+pieceName(t.piece)+" on "+t.square+(t.defenders===0?", which is undefended.":", with "+t.attackers+" legal attacker(s) against "+t.defenders+" defender(s)."));
  }else if(replyImpact)lines.push("The engine's strongest reply is "+replyImpact);
  else if(replyUci)lines.push("The engine's strongest reply is "+moveSan(afterPlayed.fen(),replyUci)+".");
- if(lostThreats.length){
-  const t=lostThreats[0];lines.push("Your move also leaves your "+pieceName(t.piece)+" on "+t.square+" exposed to "+t.attackers+" legal attacker(s) and only "+t.defenders+" defender(s).");
+ if(neutralizedThreats.length){
+  const t=neutralizedThreats[0];lines.push("A useful defensive effect: this move removes the opponent's previous attack on your "+pieceName(t.piece)+" at "+t.square+".");
  }
  if(bestImpact)lines.push("Why "+bestSan+" is better: "+bestImpact);
  else if(bestTargets.length){
   const t=bestTargets[0];lines.push("The best move keeps pressure on the opponent's "+pieceName(t.piece)+" at "+t.square+".");
- }else lines.push("The engine prefers "+bestSan+" because its deeper search evaluates the resulting position more favourably; the gain may be positional rather than an immediate capture.");
+ }else {
+  const bestLine=pvToSan(fen,review.bestPv);
+  const playedLine=pvToSan(fen,review.playedPv);
+  lines.push("No immediate material win explains the difference. Stockfish's preferred line is "+(bestLine||bestSan)+", while the line after your move is "+(playedLine||playedSan)+". The engine sees a better resulting position after "+bestSan+"; compare piece activity, king safety and pawn structure alongside the board arrows to understand the positional difference.");
+ }
  const lossText=(review.loss/100).toFixed(2);
  lines.push("Estimated cost of the move: "+lossText+" pawns in engine score, with "+review.winLoss.toFixed(2)+" percentage points of expected-score loss at depth "+review.best.depth+".");
  if(label==="Blunder"||label==="Mistake")lines.push("Training takeaway: before moving, check every forcing reply—checks, captures and direct attacks—then verify whether your moved piece or another valuable piece is left undefended.");
