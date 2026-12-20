@@ -70,6 +70,16 @@ function moveInsights(fen:string,moveUci:string,loss:number){
  const move=legal.find(m=>uci(m)===moveUci);
  if(!move)return [];
  const tags:string[]=[];
+ const mover=game.turn();
+ const enemy=mover==="w"?"b":"w";
+ const threatened=game.board().flat().flatMap((piece,r)=>piece&&piece.color===mover&&piece.type!=="k"
+  ?[{square:String.fromCharCode(97+game.board()[r].indexOf(piece))+(8-r),piece}]
+  :[]);
+ const vulnerable=threatened.filter(({square})=>{
+  const attacks=game.attackers(square,enemy).length;
+  const guards=game.attackers(square,mover).length;
+  return attacks>0&&guards<attacks;
+ });
  if(legal.length===1)tags.push("Forced move");
  if(game.isCheck())tags.push("Check evasion");
  game.move(moveUci);
@@ -77,11 +87,25 @@ function moveInsights(fen:string,moveUci:string,loss:number){
  if(move.promotion)tags.push("Promotion");
  if(game.isCheckmate())tags.push("Checkmate");
  else if(game.isCheck())tags.push("Check");
- const enemy=move.color==="w"?"b":"w";
- const attacked=game.attackers(move.to,enemy).length;
- const defended=game.attackers(move.to,move.color).length;
  const value=({p:1,n:3,b:3,r:5,q:9,k:100} as Record<string,number>)[move.piece]||0;
+ const attacked=game.attackers(move.to,enemy).length;
+ const defended=game.attackers(move.to,mover).length;
  if(!game.isCheckmate()&&value>=3&&attacked>defended&&loss<=25)tags.push("Sound sacrifice");
+ const defensive= vulnerable.some(({square})=>{
+  const target=square===move.from?move.to:square;
+  const piece=game.get(target as any);
+  if(!piece||piece.color!==mover)return false;
+  const enemyAttacks=game.attackers(target as any,enemy).length;
+  const friendlyDefenders=game.attackers(target as any,mover).length;
+  return enemyAttacks===0||friendlyDefenders>=enemyAttacks;
+ });
+ if(defensive)tags.push("Defensive resource");
+ const createsMajorThreat=game.board().some((row,r)=>row.some((piece,file)=>{
+  if(!piece||piece.color!==enemy||(piece.type!=="q"&&piece.type!=="r"))return false;
+  const square=String.fromCharCode(97+file)+(8-r);
+  return game.attackers(square,mover).length>game.attackers(square,enemy).length;
+ }));
+ if(createsMajorThreat)tags.push("Creates threat");
  return tags;
 }
 function moveIcon(label:string) {
