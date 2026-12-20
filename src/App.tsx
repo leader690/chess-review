@@ -64,6 +64,26 @@ function classifyMoves(sans:string[],scores:Score[],bookMoves:boolean[],losses:n
   return "Blunder";
  });
 }
+function moveInsights(fen:string,moveUci:string,loss:number){
+ const game=new Chess(fen);
+ const legal=game.moves({verbose:true});
+ const move=legal.find(m=>uci(m)===moveUci);
+ if(!move)return [];
+ const tags:string[]=[];
+ if(legal.length===1)tags.push("Forced move");
+ if(game.isCheck())tags.push("Check evasion");
+ game.move(moveUci);
+ if(move.captured)tags.push("Capture");
+ if(move.promotion)tags.push("Promotion");
+ if(game.isCheckmate())tags.push("Checkmate");
+ else if(game.isCheck())tags.push("Check");
+ const enemy=move.color==="w"?"b":"w";
+ const attacked=game.attackers(move.to,enemy).length;
+ const defended=game.attackers(move.to,move.color).length;
+ const value=({p:1,n:3,b:3,r:5,q:9,k:100} as Record<string,number>)[move.piece]||0;
+ if(!game.isCheckmate()&&value>=3&&attacked>defended&&loss<=25)tags.push("Sound sacrifice");
+ return tags;
+}
 function moveIcon(label:string) {
  return ({Book:"📖",Brilliant:"✦",Best:"✓",Excellent:"★",Good:"＋",Average:"=",Blunder:"‼",Mistake:"!",Inaccuracy:"?!"} as Record<string,string>)[label]||"";
 }
@@ -180,7 +200,7 @@ function App(){
  const evalNow=scores[ply];
  const currentDetail=ply?gamePositions?.moveDetails[ply-1]:null;
  const currentLabel=ply?labels[ply-1]:null;
- const currentOpening=openingAtPly[ply]||null;
+ const currentOpening=openingAtPly[ply]||null;\n const currentInsights=ply&&gamePositions?moveInsights(gamePositions.fens[ply-1],gamePositions.moveDetails[ply-1].uci,0):[];
  const whitePercent=evalNow?.terminal==="checkmate"?(evalNow.winner==="w"?100:0):evalNow?whiteWinPercent(evalNow.cp):50;
  return <div className="app" data-theme={theme}>
  <header><div className="brand"><b>♞</b><div><h1>Chess Review</h1><p>Stockfish-powered game analysis</p></div></div><button onClick={()=>setTheme(theme==="dark"?"light":"dark")}>Toggle theme</button></header>
@@ -194,7 +214,7 @@ function App(){
  <div className="panel"><h3>Game review</h3><div className="row"><label>Depth <select value={depth} onChange={e=>setDepth(Number(e.target.value))}><option value="10">10</option><option value="14">14</option><option value="18">18</option><option value="22">22</option><option value="26">26</option></select></label><button className="primary" disabled={!selected||busy} onClick={analyze}>Analyze game</button><button disabled={!busy} onClick={()=>{cancel.current=true;worker.current?.postMessage("stop");}}>Stop</button></div>{busy&&<div className="progress"><span style={{width:progress+"%"}}/></div>}
  <div className="moves">{moveNames.map((m,i)=><button key={i} className={ply===i+1?"active":""} onClick={()=>setPly(i+1)}>{Math.floor(i/2)+1}{i%2===0?".":"…"} {m} {labels[i]&&<span className={"moveBadge "+labels[i].toLowerCase()} title={labels[i]}>{moveIcon(labels[i])&&<i>{moveIcon(labels[i])}</i>}{labels[i]}</span>}</button>)}</div>
  <div className="moveLegend"><span className="book">📖 Book</span><span className="brilliant">✦ Brilliant</span><span className="best">✓ Best</span><span className="excellent">★ Excellent</span><span className="good">＋ Good</span><span className="average">= Average</span><span className="blunder">‼ Blunder</span><span className="mistake">! Mistake</span><span className="inaccuracy">?! Inaccuracy</span></div>
- {current&&<div className="details"><b>Move {Math.ceil(ply/2)}: {current}</b>{scores[ply-1]?.best&&<p>Engine best move: {scores[ply-1].best}</p>}{scores[ply-1]?.pv?.length>0&&<p className="muted">Line: {scores[ply-1].pv.slice(0,8).join(" ")}</p>}</div>}
+ {current&&<div className="details"><b>Move {Math.ceil(ply/2)}: {current}</b>{currentInsights.length>0&&<div className="insightTags">{currentInsights.map(tag=><span key={tag}>{tag}</span>)}</div>}{scores[ply-1]?.best&&<p>Engine best move: {scores[ply-1].best}</p>}{scores[ply-1]?.pv?.length>0&&<p className="muted">Line: {scores[ply-1].pv.slice(0,8).join(" ")}</p>}</div>}
  <p className="muted">Move labels are evaluation-loss estimates, not Chess.com proprietary classifications.</p></div></section>
  <section className="panel library"><div className="row"><h3>Game library ({games.length})</h3><input value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Search players or dates"/></div>{filtered.length?filtered.map(g=><button className="game" key={g.id} onClick={()=>{setSelected(g);setPgn(g.pgn);setPly(0);setScores([]);setLabels([]);setOpeningAtPly([]);}}><b>{g.white} vs {g.black}</b><span>{g.date} · {g.speed} · {g.result}</span></button>):<p className="muted">No games yet. Fetch a username or import PGN.</p>}</section>
  <footer>Reviews are not artificially capped. Analysis speed and maximum practical depth depend on your device. Chess.com accuracy is proprietary; this app reports its own engine-based estimates.</footer>
