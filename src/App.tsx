@@ -5,6 +5,7 @@ import { openingBook, findOpening, getPositionBook } from "@chess-openings/eco.j
 type Game = { id:string; pgn:string; white:string; black:string; date:string; result:string; speed:string };
 type Score = { cp:number; mate:number|null; best:string; pv:string[]; depth:number; terminal?:"checkmate"|"draw"|null; winner?:"w"|"b"|null };
 type Opening = { name:string; eco:string; moves:string };
+type MoveReview = { loss:number; bestMove:string; bestPv:string[]; playedPv:string[]; best:Score; played:Score };
 let openingDataPromise:Promise<{data:any;positions:any}>|null=null;
 async function getOpeningData(){
  if(!openingDataPromise) openingDataPromise=openingBook().then(data=>({data,positions:getPositionBook(data)})).catch(error=>{openingDataPromise=null;throw error;});
@@ -38,19 +39,21 @@ function scoreToMoverCp(score:Score){
  if(score.mate!==null)return score.mate>0?30000-Math.abs(score.mate)*100:-30000+Math.abs(score.mate)*100;
  return score.cp;
 }
-function classifyMoves(sans:string[],scores:Score[],bookMoves:boolean[],losses:number[]) {
+function isSacrifice(fen:string,moveUci:string){
+ const game=new Chess(fen);
+ const move=game.move({from:moveUci.slice(0,2),to:moveUci.slice(2,4),promotion:moveUci[4]});
+ if(!move||move.piece==="p"||move.piece==="k")return false;
+ return game.moves({verbose:true}).some(reply=>reply.to===move.to&&!!reply.captured);
+}
+function classifyMoves(sans:string[],bookMoves:boolean[],reviews:MoveReview[],fens:string[]) {
  const replay=new Chess();
  return sans.map((san,i)=>{
   const legal=replay.moves({verbose:true});
   const move=replay.move(san);
-  const opponent=move.color==="w"?"b":"w";
-  const attacked=replay.attackers(move.to,opponent).length;
-  const defended=replay.attackers(move.to,move.color).length;
-  const value=({p:1,n:3,b:3,r:5,q:9,k:100} as Record<string,number>)[move.piece]||0;
+  const review=reviews[i];
+  const loss=review?.loss??10000;
   const forced=legal.length===1;
-  const loss=losses[i]??10000;
-  const soundSacrifice=!forced&&value>=3&&attacked>defended&&loss<=25;
-  const isBrilliant=soundSacrifice&&scores[i]?.best===uci(move);
+  const isBrilliant=!!review&&!forced&&review.bestMove===uci(move)&&loss<=20&&isSacrifice(fens[i],uci(move));
   if(replay.isCheckmate())return "Best";
   if(bookMoves[i])return "Book";
   if(isBrilliant)return "Brilliant";
@@ -63,6 +66,31 @@ function classifyMoves(sans:string[],scores:Score[],bookMoves:boolean[],losses:n
   if(loss<=400)return "Mistake";
   return "Blunder";
  });
+}
+function squarePoint(square:string){return {x:(square.charCodeAt(0)-97)*12.5+6.25,y:(8-Number(square[1]))*12.5+6.25};}
+function uciArrow(move:string,color:string,kind:string){if(!move||move.length<4)return null;const a=squarePoint(move.slice(0,2)),b=squarePoint(move.slice(2,4));return {x1:a.x,y1:a.y,x2:b.x,y2:b.y,color,kind};}
+function moveSan(fen:string,moveUci:string){
+ try{const game=new Chess(fen);const m=game.move({from:moveUci.slice(0,2),to:moveUci.slice(2,4),promotion:moveUci[4]});return m?.san||moveUci;}catch{return moveUci;}
+}
+function threatsAfterMove(fen:string){
+ const game=new Chess(fen),attacker=game.turn()==="w"?"b":"w",targets=game.turn();
+ const out:{from:string;to:string;piece:string;target:string;targetPiece:string}[]=[];
+ game.board().forEach((row,r)=>row.forEach((piece,file)=>{
+  if(!piece||piece.color!==targets)return;
+  const to=String.fromCharCode(97+file)+(8-r);
+  game.attackers(to as any,attacker).forEach(from=>{const source=game.get(from);if(source)out.push({from,to,piece:source.type,target:to,targetPiece:piece.type});});
+ }));
+ return out.slice(0,4);
+}
+function explainReview(fen:string,move:string,review:MoveReview|undefined,label:string){
+ if(!review)return "Run Analyze game to get a position-specific explanation and engine alternatives.";
+ const best=moveSan(fen,review.bestMove),played=moveSan(fen,move);
+ const pawns=(review.loss/100).toFixed(2);
+ const after=new Chess(fen);after.move({from:move.slice(0,2),to:move.slice(2,4),promotion:move[4]});
+ const reply=review.playedPv[1]?moveSan(after.fen(),review.playedPv[1]):"";
+ if(review.loss<=10)return played===best?"Stockfish considers this the strongest move in the position. It preserves the evaluation and may contain a tactical idea shown by the arrows.":"This move is very close to the engine's top choice. The evaluation changes only slightly.";
+ const reason=label==="Blunder"?"This is a major error.":label==="Mistake"?"This gives the opponent a clear advantage.":label==="Inaccuracy"?"This lets the opponent improve their position.":label==="Average"?"This is playable, but it misses a stronger continuation.":"This is reasonable, although the engine finds a more precise move.";
+ return reason+" Estimated loss: "+pawns+" pawns compared with the best continuation. Best move: "+best+"."+(reply?" After your move, the engine's strongest reply is "+reply+".":"");
 }
 function moveInsights(fen:string,moveUci:string,loss:number){
  const game=new Chess(fen);
@@ -117,7 +145,7 @@ function App(){
  const [status,setStatus]=useState("Ready"); const [error,setError]=useState("");
  const [busy,setBusy]=useState(false); const [progress,setProgress]=useState(0);
  const [depth,setDepth]=useState(14); const [scores,setScores]=useState<Score[]>([]);
- const [labels,setLabels]=useState<string[]>([]); const [moveLosses,setMoveLosses]=useState<number[]>([]); const [openingAtPly,setOpeningAtPly]=useState<(Opening|null)[]>([]); const [ply,setPly]=useState(0);
+ const [labels,setLabels]=useState<string[]>([]); const [moveLosses,setMoveLosses]=useState<number[]>([]); const [moveReviews,setMoveReviews]=useState<MoveReview[]>([]); const [openingAtPly,setOpeningAtPly]=useState<(Opening|null)[]>([]); const [ply,setPly]=useState(0);
  const [filter,setFilter]=useState(""); const [theme,setTheme]=useState("dark");
  const [archives,setArchives]=useState(0); const worker=useRef<Worker|null>(null);
  const cancel=useRef(false); const pending=useRef<((s:Score)=>void)|null>(null);
@@ -171,16 +199,16 @@ function App(){
   finally{setBusy(false);}
  };
  const load=(text:string)=>{
-  try{const g=fromPgn(text);setSelected(g);setPgn(text);setScores([]);setLabels([]);setMoveLosses([]);setOpeningAtPly([]);setPly(0);setGames(old=>[g,...old.filter(x=>x.pgn!==text)]);setError("");setStatus("Game loaded.");}
+  try{const g=fromPgn(text);setSelected(g);setPgn(text);setScores([]);setLabels([]);setMoveLosses([]);setMoveReviews([]);setOpeningAtPly([]);setPly(0);setGames(old=>[g,...old.filter(x=>x.pgn!==text)]);setError("");setStatus("Game loaded.");}
   catch(e){setError(e instanceof Error?e.message:"Invalid PGN");}
  };
  const analyze=async()=>{
-  if(!gamePositions)return;cancel.current=false;setBusy(true);setError("");setScores([]);setLabels([]);setMoveLosses([]);setProgress(0);
+  if(!gamePositions)return;cancel.current=false;setBusy(true);setError("");setScores([]);setLabels([]);setMoveLosses([]);setMoveReviews([]);setProgress(0);
   try{
    await ensureEngine();const all:Score[]=[];
    let bookMoves:boolean[]=gamePositions.moves.map(()=>false);let openings:(Opening|null)[]=gamePositions.fens.map(()=>null);
    try{setStatus("Loading ECO opening database…");const book=await getOpeningData();openings=gamePositions.fens.map(fen=>findOpening(book.data,fen,book.positions)||null);bookMoves=gamePositions.moves.map((_,i)=>!!openings[i+1]);setOpeningAtPly(openings);}catch{setStatus("Opening database unavailable; continuing engine analysis.");}
-   const losses:number[]=[];
+   const losses:number[]=[];const reviews:MoveReview[]=[];
    for(let i=0;i<gamePositions.moves.length;i++){
     if(cancel.current)break;
     const terminal=gamePositions.terminal[i];
@@ -193,7 +221,9 @@ function App(){
     const turn=gamePositions.fens[i].split(" ")[1];
     const bestMover=scoreToMoverCp(best);
     const playedMover=scoreToMoverCp(played);
-    losses.push(Math.max(0,bestMover-playedMover));
+    const loss=Math.max(0,bestMover-playedMover);
+    losses.push(loss);
+    reviews.push({loss,bestMove:best.best,bestPv:best.pv,playedPv:played.pv,best,played});
     all.push({...best,cp:turn==="w"?best.cp:-best.cp,mate:best.mate===null?null:(turn==="w"?best.mate:-best.mate),terminal:null,winner:null});
     setScores([...all]);
     setProgress(Math.round((i+1)/(gamePositions.moves.length+1)*100));
@@ -213,7 +243,8 @@ function App(){
    }
    if(!cancel.current&&all.length===gamePositions.fens.length){
     setMoveLosses(losses);
-    setLabels(classifyMoves(gamePositions.moves,all,bookMoves,losses));
+    setMoveReviews(reviews);
+    setLabels(classifyMoves(gamePositions.moves,bookMoves,reviews,gamePositions.fens));
     setStatus("Review complete — "+all.length+" positions analyzed.");
    }else setStatus("Analysis stopped. Start again to rerun.");
   }catch(e){setError(e instanceof Error?e.message:"Stockfish failed.");setStatus("Analysis failed");}
