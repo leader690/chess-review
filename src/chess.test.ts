@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Chess } from "chess.js";
-import { legalAttackers, threatsAfterMove } from "./App";
+import { describeMoveImpact, explainReview, legalAttackers, threatsAfterMove } from "./App";
 
 describe("chess rules and PGN", () => {
   it("starts with 20 legal moves", () => {
@@ -44,5 +44,31 @@ describe("tactical threat detection", () => {
   it("returns no tactical arrows for a quiet starting position", () => {
     const game = new Chess();
     expect(threatsAfterMove(game.fen())).toEqual([]);
+  });
+});
+
+describe("move coaching explanations", () => {
+  it("names the actual material won by a legal move", () => {
+    const fen = "4k3/8/8/3q4/8/8/8/3RK2R w - - 0 1";
+    expect(describeMoveImpact(fen, "d1d5", "you")).toContain("captures the opponent's queen on d5");
+  });
+
+  it("does not invent an engine explanation before analysis is available", () => {
+    const fen = new Chess().fen();
+    expect(explainReview(fen, "e2e4", undefined, "Unrated")).toContain("comparison for this move");
+  });
+
+  it("explains the engine's alternative and the evaluation cost", () => {
+    const fen = new Chess().fen();
+    const review = {
+      loss: 180, winLoss: 8.5, bestMove: "d2d4", bestPv: ["d2d4", "d7d5"],
+      playedPv: ["e2e4", "d7d5"], alternatives: [],
+      best: {cp: 20, mate: null, best: "d2d4", pv: ["d2d4", "d7d5"], depth: 16},
+      played: {cp: -160, mate: null, best: "e2e4", pv: ["e2e4", "d7d5"], depth: 16}
+    };
+    const explanation = explainReview(fen, "e2e4", review, "Mistake");
+    expect(explanation).toContain("Stockfish's top choice was");
+    expect(explanation).toContain("Estimated cost of the move");
+    expect(explanation).toContain("Training takeaway");
   });
 });
