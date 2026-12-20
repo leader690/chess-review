@@ -114,7 +114,8 @@ function describeMoveImpact(fen:string,moveUci:string,actor:"you"|"opponent"){
    const defenders=game.attackers(square as any,targetColor).length;
    if(attackers>defenders)threats.push({square,piece:piece.type,attackers,defenders});
   }));
-  threats.sort((x,y)=>(({q:9,r:5,b:3,n:3,p:1} as Record<string,number>)[y.piece]-(({q:9,r:5,b:3,n:3,p:1} as Record<string,number>)[x.piece]));
+  const pieceValue=(piece:string)=>({q:9,r:5,b:3,n:3,p:1} as Record<string,number>)[piece]||0;
+  threats.sort((x,y)=>pieceValue(y.piece)-pieceValue(x.piece));
   const threat=threats[0];
   if(threat)action.push("attacks "+victim+" "+pieceName(threat.piece)+" on "+threat.square+(threat.defenders===0?" (currently undefended)":""));
   if(action.length)return moved.san+" "+action.join(" and ")+".";
