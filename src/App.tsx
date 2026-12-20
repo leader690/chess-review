@@ -200,7 +200,8 @@ function App(){
  const evalNow=scores[ply];
  const currentDetail=ply?gamePositions?.moveDetails[ply-1]:null;
  const currentLabel=ply?labels[ply-1]:null;
- const currentOpening=openingAtPly[ply]||null;\n const currentInsights=ply&&gamePositions?moveInsights(gamePositions.fens[ply-1],gamePositions.moveDetails[ply-1].uci,moveLosses[ply-1]??10000):[];
+ const currentOpening=openingAtPly[ply]||null;
+ const currentInsights=ply&&gamePositions?moveInsights(gamePositions.fens[ply-1],gamePositions.moveDetails[ply-1].uci,moveLosses[ply-1]??10000):[];
  const whitePercent=evalNow?.terminal==="checkmate"?(evalNow.winner==="w"?100:0):evalNow?whiteWinPercent(evalNow.cp):50;
  return <div className="app" data-theme={theme}>
  <header><div className="brand"><b>♞</b><div><h1>Chess Review</h1><p>Stockfish-powered game analysis</p></div></div><button onClick={()=>setTheme(theme==="dark"?"light":"dark")}>Toggle theme</button></header>
