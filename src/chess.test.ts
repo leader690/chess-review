@@ -68,9 +68,9 @@ describe("move coaching explanations", () => {
     };
     const explanation = explainReview(fen, "e2e4", review, "Mistake");
     expect(explanation).toContain("Stockfish's top choice was");
-    expect(explanation).toContain("Position evaluation");
-    expect(explanation).toContain("Expected-score loss");
-    expect(explanation).toContain("Training takeaway");
+    expect(explanation).toContain("Stockfish preferred");
+    expect(explanation).toContain("Engine cost");
+    expect(explanation.length).toBeLessThan(600);
   });
 });
 
