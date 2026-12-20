@@ -5,7 +5,8 @@ import { openingBook, findOpening, getPositionBook } from "@chess-openings/eco.j
 type Game = { id:string; pgn:string; white:string; black:string; date:string; result:string; speed:string };
 type Score = { cp:number; mate:number|null; best:string; pv:string[]; depth:number; terminal?:"checkmate"|"draw"|null; winner?:"w"|"b"|null };
 type Opening = { name:string; eco:string; moves:string };
-type MoveReview = { loss:number; winLoss:number; bestMove:string; bestPv:string[]; playedPv:string[]; best:Score; played:Score };
+type EngineLine = {cp:number;mate:number|null;best:string;pv:string[];depth:number;rank:number};
+type MoveReview = { loss:number; winLoss:number; bestMove:string; bestPv:string[]; playedPv:string[]; best:Score; played:Score; alternatives:EngineLine[] };
 let openingDataPromise:Promise<{data:any;positions:any}>|null=null;
 async function getOpeningData(){
  if(!openingDataPromise) openingDataPromise=openingBook().then(data=>({data,positions:getPositionBook(data)})).catch(error=>{openingDataPromise=null;throw error;});
@@ -229,6 +230,7 @@ function App(){
  const [archives,setArchives]=useState(0); const worker=useRef<Worker|null>(null);
  const cancel=useRef(false); const pending=useRef<((s:Score)=>void)|null>(null);
  const latest=useRef<Score>({cp:0,mate:null,best:"",pv:[],depth:0});
+ const latestLines=useRef<Record<number,EngineLine>>({});
  useEffect(()=>{try{const d=JSON.parse(localStorage.getItem(STORE)||"[]");setGames(d);}catch{}},[]);
  useEffect(()=>{localStorage.setItem(STORE,JSON.stringify(games));},[games]);
  useEffect(()=>()=>worker.current?.terminate(),[]);
@@ -250,22 +252,25 @@ function App(){
   };
   w.onmessage=(e:MessageEvent<string>)=>{
    const line=String(e.data);
-   if(line==="uciok")w.postMessage("isready");
+   if(line==="uciok"){w.postMessage("setoption name MultiPV value 3");w.postMessage("isready");}
    if(line==="readyok"){clearTimeout(timeout);setStatus("Stockfish 19 ready");resolve();}
    if(line.startsWith("info ")&&!/\b(?:lowerbound|upperbound)\b/.test(line)){
     const cp=Number(line.match(/score cp (-?\d+)/)?.[1]||0);
     const mate=line.match(/score mate (-?\d+)/);
     const pv=line.match(/pv (.+)$/)?.[1]?.trim().split(/\s+/)||[];
     const infoDepth=Number(line.match(/depth (\d+)/)?.[1]||0);
-    if(infoDepth>=latest.current.depth)latest.current={cp:mate?Math.sign(Number(mate[1]))*10000:cp,mate:mate?Number(mate[1]):null,best:pv[0]||"",pv,depth:infoDepth};
+    const rank=Number(line.match(/multipv (\d+)/)?.[1]||1);
+    if(infoDepth>=latest.current.depth&&rank===1)latest.current={cp:mate?Math.sign(Number(mate[1]))*10000:cp,mate:mate?Number(mate[1]):null,best:pv[0]||"",pv,depth:infoDepth};
+    const previous=latestLines.current[rank];
+    if(!previous||infoDepth>=previous.depth)latestLines.current[rank]={cp:mate?Math.sign(Number(mate[1]))*10000:cp,mate:mate?Number(mate[1]):null,best:pv[0]||"",pv,depth:infoDepth,rank};
    }
-   if(line.startsWith("bestmove ")){pending.current?.({...latest.current,best:line.split(/\s+/)[1]||""});pending.current=null;}
+   if(line.startsWith("bestmove ")){pending.current?.({...latest.current,best:line.split(/\s+/)[1]||"",lines:Object.values(latestLines.current).sort((a,b)=>a.rank-b.rank)} as Score);pending.current=null;}
   };
   w.postMessage("uci");
  });
  const search=(fen:string,searchMove?:string)=>new Promise<Score>((resolve,reject)=>{
   if(!worker.current){reject(new Error("Engine is not ready. Run analysis again."));return;}
-  latest.current={cp:0,mate:null,best:"",pv:[],depth:0};
+  latest.current={cp:0,mate:null,best:"",pv:[],depth:0};latestLines.current={};
   let timeout:number;
   const finish=(score:Score)=>{clearTimeout(timeout);resolve(score);};
   timeout=window.setTimeout(()=>{
@@ -320,7 +325,7 @@ function App(){
     const loss=Math.max(0,bestMover-playedMover);
     const winLoss=Math.max(0,scoreToWinPercent(best)-scoreToWinPercent(played));
     losses.push(loss);
-    reviews.push({loss,winLoss,bestMove:best.best,bestPv:best.pv,playedPv:played.pv,best,played});
+    reviews.push({loss,winLoss,bestMove:best.best,bestPv:best.pv,playedPv:played.pv,best,played,alternatives:(best as Score&{lines?:EngineLine[]}).lines||[]});
     // Keep scores aligned with board plies: index 0 is the starting position,
     // index 1 is after move 1, and so on. The first unrestricted search is
     // also the starting-position evaluation.
