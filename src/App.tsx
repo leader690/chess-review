@@ -3,7 +3,7 @@ import { Chess } from "chess.js";
 import { openingBook, findOpening, getPositionBook } from "@chess-openings/eco.json";
 
 type Game = { id:string; pgn:string; white:string; black:string; date:string; result:string; speed:string };
-type Score = { cp:number; mate:number|null; best:string; pv:string[]; depth:number };
+type Score = { cp:number; mate:number|null; best:string; pv:string[]; depth:number; terminal?:"checkmate"|"draw"|null; winner?:"w"|"b"|null };
 type Opening = { name:string; eco:string; moves:string };
 let openingDataPromise:Promise<{data:any;positions:any}>|null=null;
 async function getOpeningData(){
@@ -21,7 +21,14 @@ function fromPgn(pgn:string):Game {
 function positions(pgn:string) {
  const c=new Chess(); c.loadPgn(pgn); const verbose=c.history({verbose:true}); const sans=verbose.map(m=>m.san); const r=new Chess(); const fens=[r.fen()];
  for(const san of sans){r.move(san);fens.push(r.fen());}
- return {fens,moves:sans,moveDetails:verbose.map(m=>({from:m.from,to:m.to,uci:uci(m)}))};
+ const terminal=[{type:null,winner:null} as {type:"checkmate"|"draw"|null;winner:"w"|"b"|null}];
+ for(const san of sans){
+  r.move(san);
+  r.move(san); fens.push(r.fen());\n  terminal.push(r.isCheckmate()
+   ?{type:"checkmate",winner:r.turn()==="w"?"b":"w"}
+   :r.isDraw()?{type:"draw",winner:null}:{type:null,winner:null});
+ }
+ return {fens,moves:sans,moveDetails:verbose.map(m=>({from:m.from,to:m.to,uci:uci(m)})),terminal};
 }
 function classifyMoves(sans:string[],scores:Score[],bookMoves:boolean[]) {
  const replay=new Chess();
@@ -137,7 +144,7 @@ function App(){
  const currentDetail=ply?gamePositions?.moveDetails[ply-1]:null;
  const currentLabel=ply?labels[ply-1]:null;
  const currentOpening=openingAtPly[ply]||null;
- const whitePercent=evalNow?whiteWinPercent(evalNow.cp):50;
+ const whitePercent=evalNow?.terminal==="checkmate"?(evalNow.winner==="w"?100:0):evalNow?whiteWinPercent(evalNow.cp):50;
  return <div className="app" data-theme={theme}>
  <header><div className="brand"><b>♞</b><div><h1>Chess Review</h1><p>Stockfish-powered game analysis</p></div></div><button onClick={()=>setTheme(theme==="dark"?"light":"dark")}>Toggle theme</button></header>
  <main><section className="hero"><small>YOUR PERSONAL CHESS LAB</small><h2>Understand every move.</h2><p>Import your Chess.com games or PGN. Analyze positions locally with Stockfish 19.</p></section>
@@ -146,7 +153,7 @@ function App(){
  <div className="panel"><h3>PGN import</h3><textarea value={pgn} onChange={e=>setPgn(e.target.value)} placeholder="Paste PGN here…"/><div className="row"><input type="file" accept=".pgn,text/plain" onChange={e=>e.target.files?.[0]?.text().then(load)}/><button className="primary" onClick={()=>load(pgn)}>Load PGN</button></div></div></section>
  {error&&<div className="error">{error}</div>}<div className="status">{status} {busy&&progress+"%"}</div>
  <section className="workspace"><div className="panel"><div className="players"><b>{selected?.white||"White"}</b><span>vs</span><b>{selected?.black||"Black"}</b></div><div className="boardInsight">{current&&<><span className={"moveBadge "+(currentLabel||"").toLowerCase()}>{moveIcon(currentLabel||"")} {currentLabel||"Move"}</span><b>{currentDetail?.from} → {currentDetail?.to}</b>{currentOpening&&<small>{currentOpening.name} · {currentOpening.eco}</small>}</>}</div><div className="boardWrap"><div className="evalBar"><div style={{height:whitePercent+"%"}}/></div><div className="board">{board?board.flatMap((row,r)=>row.map((sq,c)=>{const light=(r+c)%2===0;const square=String.fromCharCode(97+c)+(8-r);const lastFrom=currentDetail?.from===square;const lastTo=currentDetail?.to===square;return <div key={r+"-"+c} className={"square "+(light?"light":"dark")+(lastFrom?" lastFrom":"")+(lastTo?" lastTo":"")}>{sq&&<span className={sq.color==="w"?"whitePiece":"blackPiece"}>{pieces[sq.color+sq.type]}</span>}{c===0&&<i>{8-r}</i>}{r===7&&<em>{String.fromCharCode(97+c)}</em>}</div>})):<div className="empty">Load a game to begin</div>}</div></div>
- <div className="controls"><button onClick={()=>setPly(0)}>⏮</button><button onClick={()=>setPly(Math.max(0,ply-1))}>←</button><span>{ply} / {moveNames.length}</span><button onClick={()=>setPly(Math.min(moveNames.length,ply+1))}>→</button><button onClick={()=>setPly(moveNames.length)}>⏭</button></div><p className="muted">{evalNow?(evalNow.mate!==null?"Mate in "+Math.abs(evalNow.mate)+" for "+(evalNow.mate>0?"White":"Black"):(evalNow.cp/100).toFixed(2))+" (White perspective)":"Engine evaluation appears after analysis."}</p></div>
+ <div className="controls"><button onClick={()=>setPly(0)}>⏮</button><button onClick={()=>setPly(Math.max(0,ply-1))}>←</button><span>{ply} / {moveNames.length}</span><button onClick={()=>setPly(Math.min(moveNames.length,ply+1))}>→</button><button onClick={()=>setPly(moveNames.length)}>⏭</button></div><p className="muted">{evalNow?.terminal==="checkmate"?"Checkmate — "+(evalNow.winner==="w"?"White":"Black")+" wins":evalNow?.terminal==="draw"?"Draw — 0.00":evalNow?(evalNow.mate!==null?"Mate in "+Math.abs(evalNow.mate)+" for "+(evalNow.mate>0?"White":"Black"):(evalNow.cp/100).toFixed(2))+" (White perspective":"Engine evaluation appears after analysis."}</p></div>
  <div className="panel"><h3>Game review</h3><div className="row"><label>Depth <select value={depth} onChange={e=>setDepth(Number(e.target.value))}><option value="10">10</option><option value="14">14</option><option value="18">18</option><option value="22">22</option><option value="26">26</option></select></label><button className="primary" disabled={!selected||busy} onClick={analyze}>Analyze game</button><button disabled={!busy} onClick={()=>{cancel.current=true;worker.current?.postMessage("stop");}}>Stop</button></div>{busy&&<div className="progress"><span style={{width:progress+"%"}}/></div>}
  <div className="moves">{moveNames.map((m,i)=><button key={i} className={ply===i+1?"active":""} onClick={()=>setPly(i+1)}>{Math.floor(i/2)+1}{i%2===0?".":"…"} {m} {labels[i]&&<span className={"moveBadge "+labels[i].toLowerCase()} title={labels[i]}>{moveIcon(labels[i])&&<i>{moveIcon(labels[i])}</i>}{labels[i]}</span>}</button>)}</div>
  <div className="moveLegend"><span className="book">📖 Book</span><span className="brilliant">✦ Brilliant</span><span className="best">✓ Best</span><span className="excellent">★ Excellent</span><span className="good">＋ Good</span><span className="average">= Average</span><span className="blunder">‼ Blunder</span><span className="mistake">! Mistake</span><span className="inaccuracy">?! Inaccuracy</span></div>
