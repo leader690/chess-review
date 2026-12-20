@@ -267,6 +267,7 @@ function App(){
  const [filter,setFilter]=useState(""); const [theme,setTheme]=useState("dark");
  const [page,setPage]=useState(0); const [archives,setArchives]=useState(0);
  const [storageReady,setStorageReady]=useState(false); const [analysisReady,setAnalysisReady]=useState(false);
+ const [analysisGameId,setAnalysisGameId]=useState<string|null>(null);
  const [analysisDepth,setAnalysisDepth]=useState<number|null>(null);
  const worker=useRef<Worker|null>(null);
  const cancel=useRef(false); const pending=useRef<((s:Score)=>void)|null>(null);
@@ -282,12 +283,15 @@ function App(){
  },[]);
  useEffect(()=>{
   if(!storageReady)return;
-  saveGames(games).catch(()=>setError("Could not save the game library. Check available browser storage."));
+  saveGames(games).catch(()=>{
+   try{localStorage.setItem(STORE,JSON.stringify(games));}
+   catch{setError("Could not save the game library. Check available browser storage.");}
+  });
  },[games,storageReady]);
  useEffect(()=>{
   if(!selected)return;
   let active=true;
-  setAnalysisReady(false);
+  setAnalysisReady(false);setAnalysisGameId(null);
   loadAnalysis(selected.id).then(snapshot=>{
    if(!active)return;
    setScores((snapshot?.scores||[]) as Score[]);
@@ -296,15 +300,16 @@ function App(){
    setMoveReviews((snapshot?.moveReviews||[]) as MoveReview[]);
    setOpeningAtPly((snapshot?.openingAtPly||[]) as (Opening|null)[]);
    setAnalysisDepth(snapshot?.depth??null);
+   setAnalysisGameId(selected.id);
    if(snapshot)setStatus("Restored saved analysis. Continue analysis to resume unfinished work.");
   }).catch(()=>{if(active)setAnalysisDepth(null);}).finally(()=>{if(active)setAnalysisReady(true);});
   return ()=>{active=false;};
  },[selected?.id]);
  useEffect(()=>{
-  if(!selected||!analysisReady)return;
+  if(!selected||!analysisReady||analysisGameId!==selected.id)return;
   saveAnalysis({gameId:selected.id,depth:analysisDepth??depth,scores,labels,moveLosses,moveReviews,openingAtPly,updatedAt:Date.now()})
    .catch(()=>setError("Could not save this analysis locally."));
- },[selected?.id,analysisReady,analysisDepth,depth,scores,labels,moveLosses,moveReviews,openingAtPly]);
+ },[selected?.id,analysisReady,analysisGameId,analysisDepth,depth,scores,labels,moveLosses,moveReviews,openingAtPly]);
  useEffect(()=>()=>worker.current?.terminate(),[]);
  const gamePositions=useMemo(()=>selected?positions(selected.pgn):null,[selected]);
  const board=useMemo(()=>gamePositions?new Chess(gamePositions.fens[Math.min(ply,gamePositions.fens.length-1)]).board():null,[gamePositions,ply]);
