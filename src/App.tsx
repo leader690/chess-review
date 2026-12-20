@@ -50,7 +50,14 @@ function isSacrifice(fen:string,moveUci:string){
  if(!move||move.piece==="p"||move.piece==="k")return false;
  return game.moves({verbose:true}).some(reply=>reply.to===move.to&&!!reply.captured);
 }
-function classifyMoves(sans:string[],bookMoves:boolean[],reviews:MoveReview[],fens:string[]) {
+export function isBrilliantMove(fen:string,moveUci:string,review:MoveReview|undefined,forced=false){
+ if(!review||forced||review.bestMove!==moveUci||review.winLoss>0.5||!isSacrifice(fen,moveUci))return false;
+ // A brilliant sacrifice must leave the mover with a real advantage, not
+ // merely be the least-bad move in an equal or losing position.
+ if(review.played.mate!==null)return review.played.mate>0;
+ return review.played.cp>=100;
+}
+export function classifyMoves(sans:string[],bookMoves:boolean[],reviews:MoveReview[],fens:string[]) {
  const replay=new Chess();
  return sans.map((san,i)=>{
   const legal=replay.moves({verbose:true});
@@ -58,13 +65,11 @@ function classifyMoves(sans:string[],bookMoves:boolean[],reviews:MoveReview[],fe
   const review=reviews[i];
   const winLoss=review?.winLoss??100;
   const forced=legal.length===1;
-  const isBrilliant=!!review&&!forced&&review.bestMove===uci(move)&&winLoss<=0.5&&isSacrifice(fens[i],uci(move));
+  const brilliant=isBrilliantMove(fens[i],uci(move),review,forced);
   if(replay.isCheckmate())return "Best";
   if(bookMoves[i])return "Book";
-  if(isBrilliant)return "Brilliant";
+  if(brilliant)return "Brilliant";
   if(forced)return "Best";
-  // Classify by expected-score loss, not raw centipawns. A large centipawn
-  // change in an already decisive position should not automatically be a blunder.
   if(winLoss<=0.2)return "Best";
   if(winLoss<=0.5)return "Excellent";
   if(winLoss<=1.5)return "Good";
@@ -72,7 +77,7 @@ function classifyMoves(sans:string[],bookMoves:boolean[],reviews:MoveReview[],fe
   if(winLoss<=6)return "Inaccuracy";
   if(winLoss<=12)return "Mistake";
   return "Blunder";
- });
+ }); 
 }
 function squarePoint(square:string){return {x:(square.charCodeAt(0)-97)*12.5+6.25,y:(8-Number(square[1]))*12.5+6.25};}
 function uciArrow(move:string,color:string,kind:string){if(!move||move.length<4)return null;const a=squarePoint(move.slice(0,2)),b=squarePoint(move.slice(2,4));return {x1:a.x,y1:a.y,x2:b.x,y2:b.y,color,kind};}
@@ -416,21 +421,6 @@ function App(){
  <div className="panel"><h3>Chess.com import</h3><div className="row"><input value={username} onChange={e=>setUsername(e.target.value)} placeholder="Chess.com username" onKeyDown={e=>e.key==="Enter"&&fetchGames()}/><button className="primary" disabled={busy} onClick={fetchGames}>Fetch games</button></div><p className="muted">Reads public monthly archives. No password needed. {archives?archives+" archives found.":""}</p></div>
  <div className="panel"><h3>PGN import</h3><textarea value={pgn} onChange={e=>setPgn(e.target.value)} placeholder="Paste PGN here…"/><div className="row"><input type="file" accept=".pgn,text/plain" onChange={e=>e.target.files?.[0]?.text().then(load)}/><button className="primary" onClick={()=>load(pgn)}>Load PGN</button></div></div></section>
  {error&&<div className="error">{error}</div>}<div className="status">{status} {busy&&progress+"%"}</div>
- <section className="panel moveCoach">
- <h3>Move explanation</h3>
- {current&&gamePositions?<div className="details"><b>Move {Math.ceil(ply/2)}: {current}</b>
- {currentLabel&&<span className={"moveBadge "+currentLabel.toLowerCase()}>{moveIcon(currentLabel)} {currentLabel}</span>}
- {currentInsights.length>0&&<div className="insightTags">{currentInsights.map(tag=><span key={tag}>{tag}</span>)}</div>}
- <div className="reviewExplanation"><b>What happened in this position?</b><p>{explainReview(gamePositions.fens[ply-1],gamePositions.moveDetails[ply-1].uci,currentReview,currentLabel||"Unrated")}</p>
- {currentReview&&<div className="reviewMetrics"><span>Best move: <b>{moveSan(gamePositions.fens[ply-1],currentReview.bestMove)}</b></span><span>Centipawn loss: <b>{(currentReview.loss/100).toFixed(2)} pawns</b></span><span>Win-probability loss: <b>{currentReview.winLoss.toFixed(2)}%</b></span></div>}
- {currentReview&&currentReview.bestPv.length>0&&<p className="muted"><b>Best continuation:</b> {pvToSan(gamePositions.fens[ply-1],currentReview.bestPv)}</p>}
- {currentReview&&currentReview.playedPv.length>0&&<p className="muted"><b>Played continuation:</b> {pvToSan(gamePositions.fens[ply-1],currentReview.playedPv)}</p>}
- {currentReview&&currentReview.alternatives.length>0&&<div className="engineLines"><b>Top engine choices from this position</b>{currentReview.alternatives.map((line,i)=><div className="engineLine" key={line.rank}><span>#{i+1}</span><div><b>{moveSan(gamePositions.fens[ply-1],line.best)}</b><small>{pvToSan(gamePositions.fens[ply-1],line.pv)}</small></div><strong>{line.mate!==null?"M"+line.mate:(line.cp/100).toFixed(2)}</strong></div>)}</div>}
- </div>
- {currentThreats.length>0&&<div className="threatPanel"><b>Threats in this position</b><p className="muted">Yellow arrows show attacks on insufficiently defended pieces.</p>{currentThreats.map((t,i)=><p key={i}>{pieceName(t.piece)} on {t.from} attacks {pieceName(t.targetPiece)} on {t.target}{t.defenders===0?" (undefended)":" (attacked more times than defended)"}.</p>)}</div>}
- <div className="arrowLegend"><span><i className="playedDot"/>Played move</span><span><i className="bestDot"/>Engine best move</span><span><i className="replyDot"/>Engine reply</span><span><i className="threatDot"/>Threat</span></div>
- </div>:<p className="muted">Choose a move from the move list or use the board navigation. Run Analyze game to see Stockfish explanations and tactical arrows.</p>}
- </section>
  <section className="workspace"><div className="panel"><div className="players"><b>{selected?.white||"White"}</b><span>vs</span><b>{selected?.black||"Black"}</b></div><div className="boardInsight">{current&&<><span className={"moveBadge "+(currentLabel||"").toLowerCase()}>{moveIcon(currentLabel||"")} {currentLabel||"Move"}</span><b>{currentDetail?.from} → {currentDetail?.to}</b>{currentOpening&&<small>{currentOpening.name} · {currentOpening.eco}</small>}</>}</div><div className="boardWrap"><div className="evalBar"><div style={{height:whitePercent+"%"}}/></div><div className="board">{board?board.flatMap((row,r)=>row.map((sq,c)=>{const light=(r+c)%2===0;const square=String.fromCharCode(97+c)+(8-r);const lastFrom=currentDetail?.from===square;const lastTo=currentDetail?.to===square;return <div key={r+"-"+c} className={"square "+(light?"light":"dark")+(lastFrom?" lastFrom":"")+(lastTo?" lastTo":"")}>{sq&&<span className={sq.color==="w"?"whitePiece":"blackPiece"}>{pieces[sq.color+sq.type]}</span>}{c===0&&<i>{8-r}</i>}{r===7&&<em>{String.fromCharCode(97+c)}</em>}</div>})):<div className="empty">Load a game to begin</div>}
  {board&&boardArrows.length>0&&<svg className="boardArrows" viewBox="0 0 100 100" aria-label="Engine move and tactical threat arrows"><defs>
  <marker id="arrow-played" markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto"><path d="M0 0 L5 2.5 L0 5 Z" fill="#38bdf8"/></marker>
@@ -448,6 +438,22 @@ function App(){
  <div className="moveLegend"><span className="book">📖 Book</span><span className="brilliant">✦ Brilliant</span><span className="best">✓ Best</span><span className="excellent">★ Excellent</span><span className="good">＋ Good</span><span className="average">= Average</span><span className="blunder">‼ Blunder</span><span className="mistake">! Mistake</span><span className="inaccuracy">?! Inaccuracy</span></div>
 
  <p className="muted">Move labels estimate expected-score loss from Stockfish analysis; they are not Chess.com proprietary classifications.</p></div></section>
+ <section className="panel moveCoach">
+ <h3>Move-by-move explanation</h3>
+ {current&&gamePositions?<div className="details"><b>Move {Math.ceil(ply/2)}: {current}</b>
+ {currentLabel&&<span className={"moveBadge "+currentLabel.toLowerCase()}>{moveIcon(currentLabel)} {currentLabel}</span>}
+ {currentInsights.length>0&&<div className="insightTags">{currentInsights.map(tag=><span key={tag}>{tag}</span>)}</div>}
+ <div className="reviewExplanation"><b>What happened in this position?</b><p>{explainReview(gamePositions.fens[ply-1],gamePositions.moveDetails[ply-1].uci,currentReview,currentLabel||"Unrated")}</p>
+ {currentReview&&<div className="reviewMetrics"><span>Best move: <b>{moveSan(gamePositions.fens[ply-1],currentReview.bestMove)}</b></span><span>Centipawn loss: <b>{(currentReview.loss/100).toFixed(2)} pawns</b></span><span>Win-probability loss: <b>{currentReview.winLoss.toFixed(2)}%</b></span></div>}
+ {currentReview&&currentReview.bestPv.length>0&&<p className="muted"><b>Best continuation:</b> {pvToSan(gamePositions.fens[ply-1],currentReview.bestPv)}</p>}
+ {currentReview&&currentReview.playedPv.length>0&&<p className="muted"><b>Played continuation:</b> {pvToSan(gamePositions.fens[ply-1],currentReview.playedPv)}</p>}
+ {currentReview&&currentReview.alternatives.length>0&&<div className="engineLines"><b>Top engine choices from this position</b>{currentReview.alternatives.map((line,i)=><div className="engineLine" key={line.rank}><span>#{i+1}</span><div><b>{moveSan(gamePositions.fens[ply-1],line.best)}</b><small>{pvToSan(gamePositions.fens[ply-1],line.pv)}</small></div><strong>{line.mate!==null?"M"+line.mate:(line.cp/100).toFixed(2)}</strong></div>)}</div>}
+ </div>
+ {currentThreats.length>0&&<div className="threatPanel"><b>Threats in this position</b><p className="muted">Yellow arrows show attacks on insufficiently defended pieces.</p>{currentThreats.map((t,i)=><p key={i}>{pieceName(t.piece)} on {t.from} attacks {pieceName(t.targetPiece)} on {t.target}{t.defenders===0?" (undefended)":" (attacked more times than defended)"}.</p>)}</div>}
+ <div className="arrowLegend"><span><i className="playedDot"/>Played move</span><span><i className="bestDot"/>Engine best move</span><span><i className="replyDot"/>Engine reply</span><span><i className="threatDot"/>Threat</span></div>
+ </div>:<p className="muted">Choose a move from the move list or use the board navigation. Run Analyze game to see Stockfish explanations and tactical arrows.</p>}
+ </section>
+
  <section className="panel library"><div className="row"><h3>Game library ({games.length})</h3><input value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Search players or dates"/></div>{filtered.length?filtered.map(g=><button className="game" key={g.id} onClick={()=>{setSelected(g);setPgn(g.pgn);setPly(1);setScores([]);setLabels([]);setMoveLosses([]);setMoveReviews([]);setOpeningAtPly([]);}}><b>{g.white} vs {g.black}</b><span>{g.date} · {g.speed} · {g.result}</span></button>):<p className="muted">No games yet. Fetch a username or import PGN.</p>}</section>
  <footer>Reviews are not artificially capped. Analysis speed and maximum practical depth depend on your device. Chess.com accuracy is proprietary; this app reports its own engine-based estimates.</footer>
  </main></div>;
