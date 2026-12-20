@@ -167,8 +167,6 @@ export function explainReview(fen:string,move:string,review:MoveReview|undefined
  const afterPlayed=new Chess(fen);
  const played=afterPlayed.move({from:move.slice(0,2),to:move.slice(2,4),promotion:move[4]});
  if(!played)return "The recorded move could not be replayed from this position. Reload the PGN and analyse it again.";
- const mover=fen.split(/\\s+/)[1] as "w"|"b";
- const opponent=mover==="w"?"b":"w";
  const replyUci=review.playedPv[0]===move?review.playedPv[1]||"":review.playedPv[0]||"";
  const replyImpact=replyUci?describeMoveImpact(afterPlayed.fen(),replyUci,"opponent"):"";
  const bestImpact=describeMoveImpact(fen,review.bestMove,"you");
@@ -422,7 +420,7 @@ function App(){
  {current&&gamePositions?<div className="details"><b>Move {Math.ceil(ply/2)}: {current}</b>
  {currentLabel&&<span className={"moveBadge "+currentLabel.toLowerCase()}>{moveIcon(currentLabel)} {currentLabel}</span>}
  {currentInsights.length>0&&<div className="insightTags">{currentInsights.map(tag=><span key={tag}>{tag}</span>)}</div>}
- <div className="reviewExplanation"><b>Why was this move played?</b><p>{explainReview(gamePositions.fens[ply-1],gamePositions.moveDetails[ply-1].uci,currentReview,currentLabel||"Unrated")}</p>
+ <div className="reviewExplanation"><b>What happened in this position?</b><p>{explainReview(gamePositions.fens[ply-1],gamePositions.moveDetails[ply-1].uci,currentReview,currentLabel||"Unrated")}</p>
  {currentReview&&<div className="reviewMetrics"><span>Best move: <b>{moveSan(gamePositions.fens[ply-1],currentReview.bestMove)}</b></span><span>Centipawn loss: <b>{(currentReview.loss/100).toFixed(2)} pawns</b></span><span>Win-probability loss: <b>{currentReview.winLoss.toFixed(2)}%</b></span></div>}
  {currentReview&&currentReview.bestPv.length>0&&<p className="muted"><b>Best continuation:</b> {pvToSan(gamePositions.fens[ply-1],currentReview.bestPv)}</p>}
  {currentReview&&currentReview.playedPv.length>0&&<p className="muted"><b>Played continuation:</b> {pvToSan(gamePositions.fens[ply-1],currentReview.playedPv)}</p>}
