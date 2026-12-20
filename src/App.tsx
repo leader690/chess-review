@@ -58,7 +58,9 @@ export function isBrilliantMove(fen:string,moveUci:string,review:MoveReview|unde
  return review.played.cp>=100;
 }
 export function classifyMoves(sans:string[],bookMoves:boolean[],reviews:MoveReview[],fens:string[]) {
- const replay=new Chess();
+ // Replay from the PGN's actual initial position (which may be a FEN setup),
+ // rather than assuming every game starts from the standard chess position.
+ const replay=new Chess(fens[0]||undefined);
  return sans.map((san,i)=>{
   const legal=replay.moves({verbose:true});
   const move=replay.move(san);
@@ -159,7 +161,7 @@ export function explainReview(fen:string,move:string,review:MoveReview|undefined
  const afterPlayed=new Chess(fen);
  const played=afterPlayed.move({from:move.slice(0,2),to:move.slice(2,4),promotion:move[4]});
  if(!played)return "This move could not be replayed. Reload the PGN and analyse again.";
- const sentences=[ "You played "+playedSan+"; Stockfish preferred "+bestSan+"." ];
+ const sentences=[ "You played "+playedSan+". Stockfish's top choice was "+bestSan+"." ];
  if(played.san.includes("#"))sentences.push("That is checkmate.");
  else if(played.san.includes("+"))sentences.push("Your move gives check.");
  if(played.captured)sentences.push("You captured a "+pieceName(played.captured)+".");
