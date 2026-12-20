@@ -78,7 +78,8 @@ export async function saveGames<T extends StoredGame>(games: T[]): Promise<void>
 
 export async function loadAnalysis<T extends AnalysisSnapshot = AnalysisSnapshot>(gameId: string): Promise<T | null> {
   const db = await openDatabase();
-  return await requestResult(db.transaction(ANALYSIS, "readonly").objectStore(ANALYSIS).get(gameId)) as T | undefined ?? null;
+  const result = await requestResult(db.transaction(ANALYSIS, "readonly").objectStore(ANALYSIS).get(gameId));
+  return (result as T | undefined) ?? null;
 }
 
 export async function saveAnalysis<T extends AnalysisSnapshot>(snapshot: T): Promise<void> {
