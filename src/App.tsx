@@ -89,16 +89,60 @@ function threatsAfterMove(fen:string){
  }));
  return out.slice(0,4);
 }
-function explainReview(fen:string,move:string,review:MoveReview|undefined,label:string){
- if(!review)return "Run Analyze game to get a position-specific explanation and engine alternatives.";
- const best=moveSan(fen,review.bestMove),played=moveSan(fen,move);
- const pawns=(review.loss/100).toFixed(2);
- const after=new Chess(fen);after.move({from:move.slice(0,2),to:move.slice(2,4),promotion:move[4]});
- const reply=review.playedPv[1]?moveSan(after.fen(),review.playedPv[1]):"";
- if(review.loss<=10)return played===best?"Stockfish considers this the strongest move in the position. It preserves the evaluation and may contain a tactical idea shown by the arrows.":"This move is very close to the engine's top choice. The evaluation changes only slightly.";
- const reason=label==="Blunder"?"This is a major error.":label==="Mistake"?"This gives the opponent a clear advantage.":label==="Inaccuracy"?"This lets the opponent improve their position.":label==="Average"?"This is playable, but it misses a stronger continuation.":"This is reasonable, although the engine finds a more precise move.";
- return reason+" Estimated loss: "+pawns+" pawns compared with the best continuation. Best move: "+best+"."+(reply?" After your move, the engine's strongest reply is "+reply+".":"");
+function pieceName(type:string){
+ return ({p:"pawn",n:"knight",b:"bishop",r:"rook",q:"queen",k:"king"} as Record<string,string>)[type]||"piece";
 }
+function describeMoveImpact(fen:string,moveUci:string,actor:"you"|"opponent"){
+ if(!moveUci||moveUci.length<4)return "";
+ try{
+  const game=new Chess(fen);
+  const movingColor=game.turn();
+  const moved=game.move({from:moveUci.slice(0,2),to:moveUci.slice(2,4),promotion:moveUci[4]});
+  if(!moved)return "";
+  const captured=moved.captured?pieceName(moved.captured):"";
+  const victim=actor==="opponent"?"your":"the opponent's";
+  const action:string[]=[];
+  if(moved.san.includes("#"))action.push("delivers checkmate");
+  else if(moved.san.includes("+"))action.push("gives check");
+  if(captured)action.push("captures "+victim+" "+captured+" on "+moved.to);
+  const targetColor=game.turn();
+  const threats:{square:string;piece:string;attackers:number;defenders:number}[]=[];
+  game.board().forEach((row,r)=>row.forEach((piece,file)=>{
+   if(!piece||piece.color!==targetColor||piece.type==="k")return;
+   const square=String.fromCharCode(97+file)+(8-r);
+   const attackers=game.attackers(square as any,movingColor).length;
+   const defenders=game.attackers(square as any,targetColor).length;
+   if(attackers>defenders)threats.push({square,piece:piece.type,attackers,defenders});
+  }));
+  threats.sort((x,y)=>(({q:9,r:5,b:3,n:3,p:1} as Record<string,number>)[y.piece]-(({q:9,r:5,b:3,n:3,p:1} as Record<string,number>)[x.piece]));
+  const threat=threats[0];
+  if(threat)action.push("attacks "+victim+" "+pieceName(threat.piece)+" on "+threat.square+(threat.defenders===0?" (currently undefended)":""));
+  if(action.length)return moved.san+" "+action.join(" and ")+".";
+  return moved.san+" does not give check or win material immediately; the engine's advantage comes from the resulting position.";
+ }catch{return "";}
+}
+function explainReview(fen:string,move:string,review:MoveReview|undefined,label:string){
+ if(!review)return "Run Analyze game to get the engine's best move and principal variation.";
+ const best=moveSan(fen,review.bestMove);
+ const loss=(review.loss/100).toFixed(2);
+ const afterPlayed=new Chess(fen);
+ afterPlayed.move({from:move.slice(0,2),to:move.slice(2,4),promotion:move[4]});
+ const replyIndex=review.playedPv[0]===move?1:0;
+ const replyUci=review.playedPv[replyIndex]||"";
+ const reply=replyUci?moveSan(afterPlayed.fen(),replyUci):"";
+ const replyImpact=replyUci?describeMoveImpact(afterPlayed.fen(),replyUci,"opponent"):"";
+ const bestImpact=review.bestMove?describeMoveImpact(fen,review.bestMove,"you"):"";
+ const serious=label==="Blunder"||label==="Mistake";
+ const intro=label==="Blunder"?"This move throws away a large part of your position's evaluation.":label==="Mistake"?"This move gives up a significant part of your advantage or allows the opponent to improve.":label==="Inaccuracy"?"This move is playable, but it gives the opponent a more favourable continuation.":label==="Average"?"This move is reasonable, but it is not the most accurate choice.":"The move is close to the engine's preferred continuation.";
+ const lines=[intro,"You played "+moveSan(fen,move)+". Stockfish's best move was "+best+"."];
+ if(replyImpact)lines.push("Why it matters: after your move, the engine's strongest reply is "+reply+". "+replyImpact);
+ else if(reply)lines.push("The engine's strongest reply is "+reply+".");
+ if(bestImpact)lines.push("Better was "+best+". "+bestImpact);
+ lines.push("Estimated evaluation loss: "+loss+" pawns at the selected engine depth.");
+ if(serious&&!replyImpact)lines.push("No immediate capture or check explains the whole loss in the principal variation; this is a deeper positional or multi-move tactical consequence. Follow the best line below.");
+ return lines.join(" ");
+}
+
 function moveInsights(fen:string,moveUci:string,loss:number){
  const game=new Chess(fen);
  const legal=game.moves({verbose:true});
