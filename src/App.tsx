@@ -186,7 +186,8 @@ export function explainReview(fen:string,move:string,review:MoveReview|undefined
  if(played.captured)lines.push("You captured a "+pieceName(played.captured)+" on "+played.to+".");
  if(newTargets.length){
   const t=newTargets[0];
-  lines.push("New tactical danger: your move allows the opponent to attack your "+pieceName(t.piece)+" on "+t.square+(t.defenders===0?", which is undefended.":", with "+t.attackers+" legal attacker(s) against "+t.defenders+" defender(s)."));
+  const defence=t.defenders===0?", which is undefended.":", with "+t.attackers+" legal attacker(s) against "+t.defenders+" defender(s).";
+  lines.push("New tactical danger: your move allows the opponent to attack your "+pieceName(t.piece)+" on "+t.square+defence);
  }else if(replyImpact)lines.push("The engine's strongest reply is "+replyImpact);
  else if(replyUci)lines.push("The engine's strongest reply is "+moveSan(afterPlayed.fen(),replyUci)+".");
  if(neutralizedThreats.length){
