@@ -32,30 +32,30 @@ function positions(pgn:string) {
    ?{type:"checkmate",winner:replay.turn()==="w"?"b":"w"}
    :replay.isDraw()?{type:"draw",winner:null}:{type:null,winner:null});
  }
- return {
-  fens,
-  moves:sans,
-  moveDetails:verbose.map(m=>({from:m.from,to:m.to,uci:uci(m)})),
-  terminal
- };
+ return {fens,moves:sans,moveDetails:verbose.map(m=>({from:m.from,to:m.to,uci:uci(m)})),terminal};
 }
-function classifyMoves(sans:string[],scores:Score[],bookMoves:boolean[]) {
+function scoreToMoverCp(score:Score){
+ if(score.mate!==null)return score.mate>0?30000-Math.abs(score.mate)*100:-30000+Math.abs(score.mate)*100;
+ return score.cp;
+}
+function classifyMoves(sans:string[],scores:Score[],bookMoves:boolean[],losses:number[]) {
  const replay=new Chess();
  return sans.map((san,i)=>{
-  const before=scores[i]?.cp??0, after=scores[i+1]?.cp??0;
-  const mover=replay.turn();
-  const loss=Math.max(0,mover==="w"?before-after:after-before);
+  const legal=replay.moves({verbose:true});
   const move=replay.move(san);
   const opponent=move.color==="w"?"b":"w";
   const attacked=replay.attackers(move.to,opponent).length;
   const defended=replay.attackers(move.to,move.color).length;
   const value=({p:1,n:3,b:3,r:5,q:9,k:100} as Record<string,number>)[move.piece]||0;
-  const genuinelyLoose=attacked>defended && value>=3;
-  const isBrilliant=genuinelyLoose && scores[i]?.best===uci(move) && loss<=25;
+  const forced=legal.length===1;
+  const loss=losses[i]??10000;
+  const soundSacrifice=!forced&&value>=3&&attacked>defended&&loss<=25;
+  const isBrilliant=soundSacrifice&&scores[i]?.best===uci(move);
   if(replay.isCheckmate())return "Best";
   if(bookMoves[i])return "Book";
   if(isBrilliant)return "Brilliant";
-  if(loss<=10 && scores[i]?.best===uci(move))return "Best";
+  if(forced)return "Best";
+  if(loss<=10)return "Best";
   if(loss<=25)return "Excellent";
   if(loss<=50)return "Good";
   if(loss<=100)return "Average";
@@ -103,10 +103,11 @@ function App(){
   };
   w.postMessage("uci");
  });
- const search=(fen:string)=>new Promise<Score>(resolve=>{
+ const search=(fen:string,searchMove?:string)=>new Promise<Score>(resolve=>{
   if(!worker.current)throw new Error("Engine is not ready");
   latest.current={cp:0,mate:null,best:"",pv:[],depth:0};pending.current=resolve;
-  worker.current.postMessage("position fen "+fen);worker.current.postMessage("go depth "+depth);
+  worker.current.postMessage("position fen "+fen);
+  worker.current.postMessage("go depth "+depth+(searchMove?" searchmoves "+searchMove:""));
  });
  const fetchGames=async()=>{
   if(!username.trim())return;setBusy(true);setError("");setStatus("Fetching Chess.com archives…");
@@ -135,23 +136,39 @@ function App(){
    await ensureEngine();const all:Score[]=[];
    let bookMoves:boolean[]=gamePositions.moves.map(()=>false);let openings:(Opening|null)[]=gamePositions.fens.map(()=>null);
    try{setStatus("Loading ECO opening database…");const book=await getOpeningData();openings=gamePositions.fens.map(fen=>findOpening(book.data,fen,book.positions)||null);bookMoves=gamePositions.moves.map((_,i)=>!!openings[i+1]);setOpeningAtPly(openings);}catch{setStatus("Opening database unavailable; continuing engine analysis.");}
-   for(let i=0;i<gamePositions.fens.length;i++){
+   const losses:number[]=[];
+   for(let i=0;i<gamePositions.moves.length;i++){
     if(cancel.current)break;
     const terminal=gamePositions.terminal[i];
+    if(terminal.type==="checkmate"||terminal.type==="draw"){
+     all.push({cp:terminal.type==="checkmate"?(terminal.winner==="w"?30000:-30000):0,mate:null,best:"",pv:[],depth:0,terminal:terminal.type,winner:terminal.winner});
+     break;
+    }
+    const best=await search(gamePositions.fens[i]);
+    const played=await search(gamePositions.fens[i],gamePositions.moveDetails[i].uci);
+    const turn=gamePositions.fens[i].split(" ")[1];
+    const bestMover=scoreToMoverCp(best);
+    const playedMover=scoreToMoverCp(played);
+    losses.push(Math.max(0,bestMover-playedMover));
+    all.push({...best,cp:turn==="w"?best.cp:-best.cp,mate:best.mate===null?null:(turn==="w"?best.mate:-best.mate),terminal:null,winner:null});
+    setScores([...all]);
+    setProgress(Math.round((i+1)/(gamePositions.moves.length+1)*100));
+   }
+   if(!cancel.current&&all.length===gamePositions.moves.length){
+    const terminal=gamePositions.terminal[gamePositions.moves.length];
     if(terminal.type==="checkmate"){
-     all.push({cp:terminal.winner==="w"?10000:-10000,mate:null,best:"",pv:[],depth:0,terminal:"checkmate",winner:terminal.winner});
+     all.push({cp:terminal.winner==="w"?30000:-30000,mate:null,best:"",pv:[],depth:0,terminal:"checkmate",winner:terminal.winner});
     }else if(terminal.type==="draw"){
      all.push({cp:0,mate:null,best:"",pv:[],depth:0,terminal:"draw",winner:null});
     }else{
-     const raw=await search(gamePositions.fens[i]);
-     const turn=gamePositions.fens[i].split(" ")[1];
-     all.push({...raw,cp:turn==="w"?raw.cp:-raw.cp,mate:raw.mate===null?null:(turn==="w"?raw.mate:-raw.mate),terminal:null,winner:null});
+     const finalScore=await search(gamePositions.fens[gamePositions.fens.length-1]);
+     const turn=gamePositions.fens[gamePositions.fens.length-1].split(" ")[1];
+     all.push({...finalScore,cp:turn==="w"?finalScore.cp:-finalScore.cp,mate:finalScore.mate===null?null:(turn==="w"?finalScore.mate:-finalScore.mate),terminal:null,winner:null});
     }
-    setScores([...all]);
-    setProgress(Math.round((i+1)/gamePositions.fens.length*100));
+    setScores(all);
    }
    if(!cancel.current&&all.length===gamePositions.fens.length){
-    setLabels(classifyMoves(gamePositions.moves,all,bookMoves));
+    setLabels(classifyMoves(gamePositions.moves,all,bookMoves,losses));
     setStatus("Review complete — "+all.length+" positions analyzed.");
    }else setStatus("Analysis stopped. Start again to rerun.");
   }catch(e){setError(e instanceof Error?e.message:"Stockfish failed.");setStatus("Analysis failed");}
