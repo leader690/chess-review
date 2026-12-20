@@ -72,6 +72,13 @@ function uciArrow(move:string,color:string,kind:string){if(!move||move.length<4)
 function moveSan(fen:string,moveUci:string){
  try{const game=new Chess(fen);const m=game.move({from:moveUci.slice(0,2),to:moveUci.slice(2,4),promotion:moveUci[4]});return m?.san||moveUci;}catch{return moveUci;}
 }
+function pvToSan(fen:string,pv:string[]){
+ const game=new Chess(fen),out:string[]=[];
+ for(const move of pv.slice(0,8)){
+  try{const played=game.move({from:move.slice(0,2),to:move.slice(2,4),promotion:move[4]});if(!played)break;out.push(played.san);}catch{break;}
+ }
+ return out.join(" ");
+}
 function threatsAfterMove(fen:string){
  const game=new Chess(fen),attacker=game.turn()==="w"?"b":"w",targets=game.turn();
  const out:{from:string;to:string;piece:string;target:string;targetPiece:string}[]=[];
@@ -289,7 +296,7 @@ function App(){
  {current&&<div className="details"><b>Move {Math.ceil(ply/2)}: {current}</b>{currentInsights.length>0&&<div className="insightTags">{currentInsights.map(tag=><span key={tag}>{tag}</span>)}</div>}
  <div className="reviewExplanation"><b>Why this rating?</b><p>{explainReview(gamePositions!.fens[ply-1],gamePositions!.moveDetails[ply-1].uci,currentReview,currentLabel||"Average")}</p>
  {currentReview&&<div className="reviewMetrics"><span>Best move: <b>{moveSan(gamePositions!.fens[ply-1],currentReview.bestMove)}</b></span><span>Estimated loss: <b>{(currentReview.loss/100).toFixed(2)} pawns</b></span></div>}
- {currentReview?.bestPv?.length>0&&<p className="muted">Best line (UCI): {currentReview.bestPv.slice(0,8).join(" ")}</p>}
+ {currentReview?.bestPv?.length>0&&<p className="muted">Best line (UCI): {pvToSan(gamePositions!.fens[ply-1],currentReview.bestPv)}</p>}
  </div>
  {currentThreats.length>0&&<div className="threatPanel"><b>Threats on this position</b>{currentThreats.map((t,i)=><p key={i}>{t.piece==="k"?"King":t.piece.toUpperCase()} on {t.from} attacks {t.targetPiece==="k"?"the king":t.targetPiece.toUpperCase()+" on "+t.target}.</p>)}</div>}
  <div className="arrowLegend"><span><i className="playedDot"/>Played move</span><span><i className="bestDot"/>Engine best move</span><span><i className="replyDot"/>Opponent reply</span><span><i className="threatDot"/>Threat</span></div>
