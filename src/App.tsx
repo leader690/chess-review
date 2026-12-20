@@ -76,8 +76,8 @@ function moveInsights(fen:string,moveUci:string,loss:number){
  game.board().forEach((row,r)=>row.forEach((piece,file)=>{
   if(!piece||piece.color!==mover||piece.type==="k")return;
   const square=String.fromCharCode(97+file)+(8-r);
-  const attacks=game.attackers(square,enemy).length;
-  const guards=game.attackers(square,mover).length;
+  const attacks=game.attackers(square as any,enemy).length;
+  const guards=game.attackers(square as any,mover).length;
   if(attacks>0&&guards<attacks)vulnerable.push(square);
  }));
  if(legal.length===1)tags.push("Forced move");
@@ -103,7 +103,7 @@ function moveInsights(fen:string,moveUci:string,loss:number){
  const createsMajorThreat=game.board().some((row,r)=>row.some((piece,file)=>{
   if(!piece||piece.color!==enemy||(piece.type!=="q"&&piece.type!=="r"))return false;
   const square=String.fromCharCode(97+file)+(8-r);
-  return game.attackers(square,mover).includes(move.to)&&game.attackers(square,mover).length>game.attackers(square,enemy).length;
+  return game.attackers(square as any,mover).includes(move.to)&&game.attackers(square as any,mover).length>game.attackers(square as any,enemy).length;
  }));
  if(createsMajorThreat)tags.push("Creates threat");
  return tags;
