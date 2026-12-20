@@ -120,12 +120,6 @@ export function threatsAfterMove(fen:string){
 function pieceName(type:string){
  return ({p:"pawn",n:"knight",b:"bishop",r:"rook",q:"queen",k:"king"} as Record<string,string>)[type]||"piece";
 }
-function materialBalance(fen:string,color:"w"|"b"){
- const values:Record<string,number>={p:1,n:3,b:3,r:5,q:9,k:0};
- const game=new Chess(fen);let total=0;
- game.board().forEach(row=>row.forEach(piece=>{if(piece)total+=(piece.color===color?1:-1)*values[piece.type];}));
- return total;
-}
 function tacticalTargets(fen:string,attacker:"w"|"b"){
  const game=new Chess(fen),targetColor=attacker==="w"?"b":"w";
  const values:Record<string,number>={p:1,n:3,b:3,r:5,q:9,k:0};
