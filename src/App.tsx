@@ -72,14 +72,14 @@ function moveInsights(fen:string,moveUci:string,loss:number){
  const tags:string[]=[];
  const mover=game.turn();
  const enemy=mover==="w"?"b":"w";
- const threatened=game.board().flat().flatMap((piece,r)=>piece&&piece.color===mover&&piece.type!=="k"
-  ?[{square:String.fromCharCode(97+game.board()[r].indexOf(piece))+(8-r),piece}]
-  :[]);
- const vulnerable=threatened.filter(({square})=>{
+ const vulnerable:string[]=[];
+ game.board().forEach((row,r)=>row.forEach((piece,file)=>{
+  if(!piece||piece.color!==mover||piece.type==="k")return;
+  const square=String.fromCharCode(97+file)+(8-r);
   const attacks=game.attackers(square,enemy).length;
   const guards=game.attackers(square,mover).length;
-  return attacks>0&&guards<attacks;
- });
+  if(attacks>0&&guards<attacks)vulnerable.push(square);
+ }));
  if(legal.length===1)tags.push("Forced move");
  if(game.isCheck())tags.push("Check evasion");
  game.move(moveUci);
@@ -91,7 +91,7 @@ function moveInsights(fen:string,moveUci:string,loss:number){
  const attacked=game.attackers(move.to,enemy).length;
  const defended=game.attackers(move.to,mover).length;
  if(!game.isCheckmate()&&value>=3&&attacked>defended&&loss<=25)tags.push("Sound sacrifice");
- const defensive= vulnerable.some(({square})=>{
+ const defensive= vulnerable.some(square=>{
   const target=square===move.from?move.to:square;
   const piece=game.get(target as any);
   if(!piece||piece.color!==mover)return false;
@@ -103,7 +103,7 @@ function moveInsights(fen:string,moveUci:string,loss:number){
  const createsMajorThreat=game.board().some((row,r)=>row.some((piece,file)=>{
   if(!piece||piece.color!==enemy||(piece.type!=="q"&&piece.type!=="r"))return false;
   const square=String.fromCharCode(97+file)+(8-r);
-  return game.attackers(square,mover).length>game.attackers(square,enemy).length;
+  return game.attackers(square,mover).includes(move.to)&&game.attackers(square,mover).length>game.attackers(square,enemy).length;
  }));
  if(createsMajorThreat)tags.push("Creates threat");
  return tags;
