@@ -85,16 +85,26 @@ function pvToSan(fen:string,pv:string[]){
  }
  return out.join(" ");
 }
+function legalAttackers(fen:string,target:string,color:"w"|"b"){
+ const fields=fen.split(/\s+/);fields[1]=color;
+ try{
+  const probe=new Chess(fields.join(" "));
+  const occupant=probe.get(target as any);
+  if(occupant?.color===color)probe.remove(target as any);
+  return probe.attackers(target as any,color).filter(from=>
+   probe.moves({square:from,verbose:true}).some(move=>move.to===target)
+  );
+ }catch{return [];}
+}
 function threatsAfterMove(fen:string){
- const game=new Chess(fen),attacker=game.turn()==="w"?"b":"w",targets=game.turn();
+ const game=new Chess(fen),attacker=game.turn(),targets=attacker==="w"?"b":"w";
  const out:{from:string;to:string;piece:string;target:string;targetPiece:string;attackers:number;defenders:number}[]=[];
  game.board().forEach((row,r)=>row.forEach((piece,file)=>{
   if(!piece||piece.color!==targets)return;
   const to=String.fromCharCode(97+file)+(8-r);
-  const attackers=game.attackers(to as any,attacker);
-  const defenders=game.attackers(to as any,targets);
-  // Only show a tactical threat when the target is checked or is attacked
-  // more times than it is defended. This avoids drawing arrows for harmless attacks.
+  const attackers=legalAttackers(fen,to,attacker);
+  const defenders=legalAttackers(fen,to,targets);
+  // Count only legal attacks and legal recaptures, excluding pinned pieces.
   if(!game.isCheck()&&attackers.length<=defenders.length)return;
   attackers.forEach(from=>{
    const source=game.get(from);
@@ -127,8 +137,8 @@ function describeMoveImpact(fen:string,moveUci:string,actor:"you"|"opponent"){
   game.board().forEach((row,r)=>row.forEach((piece,file)=>{
    if(!piece||piece.color!==targetColor||piece.type==="k")return;
    const square=String.fromCharCode(97+file)+(8-r);
-   const attackers=game.attackers(square as any,movingColor).length;
-   const defenders=game.attackers(square as any,targetColor).length;
+   const attackers=legalAttackers(game.fen(),square,movingColor).length;
+   const defenders=legalAttackers(game.fen(),square,targetColor).length;
    if(attackers>defenders)threats.push({square,piece:piece.type,attackers,defenders});
   }));
   const pieceValue=(piece:string)=>({q:9,r:5,b:3,n:3,p:1} as Record<string,number>)[piece]||0;
@@ -355,6 +365,8 @@ function App(){
   ...currentThreats.map(t=>uciArrow(t.from+t.to,"#fbbf24","threat"))
  ].filter(Boolean) as {x1:number;y1:number;x2:number;y2:number;color:string;kind:string}[];
  const whitePercent=evalNow?.terminal==="checkmate"?(evalNow.winner==="w"?100:0):evalNow?whiteWinPercent(evalNow.cp):50;
+ const graphPoints=scores.map((score,i)=>({x:scores.length<=1?50:8+i*84/(scores.length-1),y:92-whiteWinPercent(score.cp)*0.84}));
+ const graphPolyline=graphPoints.map(point=>point.x+","+point.y).join(" ");
  return <div className="app" data-theme={theme}>
  <header><div className="brand"><b>♞</b><div><h1>Chess Review</h1><p>Stockfish-powered game analysis</p></div></div><button onClick={()=>setTheme(theme==="dark"?"light":"dark")}>Toggle theme</button></header>
  <main><section className="hero"><small>YOUR PERSONAL CHESS LAB</small><h2>Understand every move.</h2><p>Import your Chess.com games or PGN. Analyze positions locally with Stockfish 19.</p></section>
@@ -370,6 +382,7 @@ function App(){
  <marker id="arrow-threat" markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto"><path d="M0 0 L5 2.5 L0 5 Z" fill="#fbbf24"/></marker>
  </defs>{boardArrows.map((arrow,i)=><line key={i} x1={arrow.x1} y1={arrow.y1} x2={arrow.x2} y2={arrow.y2} stroke={arrow.color} strokeWidth="2.8" strokeLinecap="round" markerEnd={"url(#arrow-"+arrow.kind+")"} opacity="1"/>)}</svg>}
  </div></div>
+ {scores.length>1&&<div className="evaluationGraph"><div className="graphHeading"><b>Evaluation graph</b><span>White advantage ↑ · Black advantage ↓</span></div><svg viewBox="0 0 100 100" role="img" aria-label="Game evaluation graph"><line x1="0" y1="50" x2="100" y2="50" stroke="var(--muted)" strokeDasharray="2 2" opacity=".55"/><polyline points={graphPolyline} fill="none" stroke="var(--accent)" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round"/>{graphPoints.map((point,i)=><circle key={i} cx={point.x} cy={point.y} r={i===ply?3.2:1.6} fill={i===ply?"#fbbf24":"var(--accent)"} stroke="var(--panel)" strokeWidth=".8" onClick={()=>setPly(i)} style={{cursor:"pointer"}}><title>{i===0?"Starting position":"After ply "+i}: {scores[i].mate!==null?"Mate "+scores[i].mate:(scores[i].cp/100).toFixed(2)}</title></circle>)}</svg><div className="graphAxis"><span>Start</span><span>End of game</span></div></div>}
  <div className="controls"><button onClick={()=>setPly(0)}>⏮</button><button onClick={()=>setPly(Math.max(0,ply-1))}>←</button><span>{ply} / {moveNames.length}</span><button onClick={()=>setPly(Math.min(moveNames.length,ply+1))}>→</button><button onClick={()=>setPly(moveNames.length)}>⏭</button></div><p className="muted">{evalNow?.terminal==="checkmate"?"Checkmate — "+(evalNow.winner==="w"?"White":"Black")+" wins":evalNow?.terminal==="draw"?"Draw — 0.00":evalNow?(evalNow.mate!==null?"Mate in "+Math.abs(evalNow.mate)+" for "+(evalNow.mate>0?"White":"Black"):(evalNow.cp/100).toFixed(2))+" (White perspective":"Engine evaluation appears after analysis."}</p> </div>
  <section className="panel moveCoach">
  <h3>Move explanation</h3>
