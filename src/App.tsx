@@ -16,6 +16,12 @@ function whiteWinPercent(cp:number){const bounded=Math.max(-1200,Math.min(1200,c
 function uci(move:any){return move.from+move.to+(move.promotion||"");}
 const STORE="chess-review-games-v1";
 const pieces:Record<string,string>={wk:"♔",wq:"♕",wr:"♖",wb:"♗",wn:"♘",wp:"♙",bk:"♚",bq:"♛",br:"♜",bb:"♝",bn:"♞",bp:"♟"};
+export function chessComResult(whiteResult?:string,blackResult?:string){
+ if(whiteResult==="win")return "1-0";
+ if(blackResult==="win")return "0-1";
+ const draws=new Set(["agreed","repetition","stalemate","insufficient","50move","timevsinsufficient","draw"]);
+ return draws.has(whiteResult||"")||draws.has(blackResult||"")?"1/2-1/2":"*";
+}
 function fromPgn(pgn:string):Game {
  const c=new Chess(); c.loadPgn(pgn); const h=c.getHeaders();
  return {id:crypto.randomUUID(),pgn,white:h.White||"White",black:h.Black||"Black",date:h.Date||"",result:h.Result||"*",speed:h.TimeControl||"Unknown"};
@@ -306,7 +312,7 @@ function App(){
     setStatus("Fetching archive "+(i+1)+" of "+urls.length);
     const response=await fetch(urls[i]);if(!response.ok)continue;
     const data=await response.json();
-    for(const g of data.games||[])if(g.pgn)found.push({id:g.uuid||g.url||crypto.randomUUID(),pgn:g.pgn,white:g.white?.username||"White",black:g.black?.username||"Black",date:g.end_time?new Date(g.end_time*1000).toISOString().slice(0,10):"",result:g.white?.result==="win"?"1-0":g.black?.result==="win"?"0-1":"*",speed:g.time_class||"Unknown"});
+    for(const g of data.games||[])if(g.pgn)found.push({id:g.uuid||g.url||crypto.randomUUID(),pgn:g.pgn,white:g.white?.username||"White",black:g.black?.username||"Black",date:g.end_time?new Date(g.end_time*1000).toISOString().slice(0,10):"",result:chessComResult(g.white?.result,g.black?.result),speed:g.time_class||"Unknown"});
    }
    found.sort((a,b)=>b.date.localeCompare(a.date));setGames(found);setStatus("Loaded "+found.length+" games from "+urls.length+" archives.");
   }catch(e){setError(e instanceof Error?e.message:"Game import failed. PGN import is still available.");setStatus("Import failed");}
