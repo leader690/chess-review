@@ -19,16 +19,25 @@ function fromPgn(pgn:string):Game {
  return {id:crypto.randomUUID(),pgn,white:h.White||"White",black:h.Black||"Black",date:h.Date||"",result:h.Result||"*",speed:h.TimeControl||"Unknown"};
 }
 function positions(pgn:string) {
- const c=new Chess(); c.loadPgn(pgn); const verbose=c.history({verbose:true}); const sans=verbose.map(m=>m.san); const r=new Chess(); const fens=[r.fen()];
- for(const san of sans){r.move(san);fens.push(r.fen());}
+ const c=new Chess(); c.loadPgn(pgn);
+ const verbose=c.history({verbose:true});
+ const sans=verbose.map(m=>m.san);
+ const replay=new Chess();
+ const fens=[replay.fen()];
  const terminal=[{type:null,winner:null} as {type:"checkmate"|"draw"|null;winner:"w"|"b"|null}];
  for(const san of sans){
-  r.move(san);
-  r.move(san); fens.push(r.fen());\n  terminal.push(r.isCheckmate()
-   ?{type:"checkmate",winner:r.turn()==="w"?"b":"w"}
-   :r.isDraw()?{type:"draw",winner:null}:{type:null,winner:null});
+  replay.move(san);
+  fens.push(replay.fen());
+  terminal.push(replay.isCheckmate()
+   ?{type:"checkmate",winner:replay.turn()==="w"?"b":"w"}
+   :replay.isDraw()?{type:"draw",winner:null}:{type:null,winner:null});
  }
- return {fens,moves:sans,moveDetails:verbose.map(m=>({from:m.from,to:m.to,uci:uci(m)})),terminal};
+ return {
+  fens,
+  moves:sans,
+  moveDetails:verbose.map(m=>({from:m.from,to:m.to,uci:uci(m)})),
+  terminal
+ };
 }
 function classifyMoves(sans:string[],scores:Score[],bookMoves:boolean[]) {
  const replay=new Chess();
@@ -127,8 +136,18 @@ function App(){
    try{setStatus("Loading ECO opening database…");const book=await getOpeningData();openings=gamePositions.fens.map(fen=>findOpening(book.data,fen,book.positions)||null);bookMoves=gamePositions.moves.map((_,i)=>!!openings[i+1]);setOpeningAtPly(openings);}catch{setStatus("Opening database unavailable; continuing engine analysis.");}
    for(let i=0;i<gamePositions.fens.length;i++){
     if(cancel.current)break;
-    const raw=await search(gamePositions.fens[i]);const turn=gamePositions.fens[i].split(" ")[1];
-    all.push({...raw,cp:turn==="w"?raw.cp:-raw.cp,mate:raw.mate===null?null:(turn==="w"?raw.mate:-raw.mate)});setScores([...all]);setProgress(Math.round((i+1)/gamePositions.fens.length*100));
+    const terminal=gamePositions.terminal[i];
+    if(terminal.type==="checkmate"){
+     all.push({cp:terminal.winner==="w"?10000:-10000,mate:null,best:"",pv:[],depth:0,terminal:"checkmate",winner:terminal.winner});
+    }else if(terminal.type==="draw"){
+     all.push({cp:0,mate:null,best:"",pv:[],depth:0,terminal:"draw",winner:null});
+    }else{
+     const raw=await search(gamePositions.fens[i]);
+     const turn=gamePositions.fens[i].split(" ")[1];
+     all.push({...raw,cp:turn==="w"?raw.cp:-raw.cp,mate:raw.mate===null?null:(turn==="w"?raw.mate:-raw.mate),terminal:null,winner:null});
+    }
+    setScores([...all]);
+    setProgress(Math.round((i+1)/gamePositions.fens.length*100));
    }
    if(!cancel.current&&all.length===gamePositions.fens.length){
     setLabels(classifyMoves(gamePositions.moves,all,bookMoves));
