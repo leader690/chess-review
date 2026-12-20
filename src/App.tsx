@@ -120,56 +120,85 @@ export function threatsAfterMove(fen:string){
 function pieceName(type:string){
  return ({p:"pawn",n:"knight",b:"bishop",r:"rook",q:"queen",k:"king"} as Record<string,string>)[type]||"piece";
 }
-function describeMoveImpact(fen:string,moveUci:string,actor:"you"|"opponent"){
+function materialBalance(fen:string,color:"w"|"b"){
+ const values:Record<string,number>={p:1,n:3,b:3,r:5,q:9,k:0};
+ const game=new Chess(fen);let total=0;
+ game.board().forEach(row=>row.forEach(piece=>{if(piece)total+=(piece.color===color?1:-1)*values[piece.type];}));
+ return total;
+}
+function tacticalTargets(fen:string,attacker:"w"|"b"){
+ const game=new Chess(fen),targetColor=attacker==="w"?"b":"w";
+ const values:Record<string,number>={p:1,n:3,b:3,r:5,q:9,k:0};
+ const targets:{square:string;piece:string;attackers:number;defenders:number;value:number}[]=[];
+ game.board().forEach((row,r)=>row.forEach((piece,file)=>{
+  if(!piece||piece.color!==targetColor||piece.type==="k")return;
+  const square=String.fromCharCode(97+file)+(8-r);
+  const attackers=legalAttackers(fen,square,attacker).length;
+  const defenders=legalAttackers(fen,square,targetColor).length;
+  if(attackers>0&&attackers>defenders)targets.push({square,piece:piece.type,attackers,defenders,value:values[piece.type]||0});
+ }));
+ return targets.sort((a,b)=>b.value-a.value||a.defenders-b.defenders);
+}
+export function describeMoveImpact(fen:string,moveUci:string,actor:"you"|"opponent"){
  if(!moveUci||moveUci.length<4)return "";
  try{
-  const game=new Chess(fen);
-  const movingColor=game.turn();
+  const game=new Chess(fen),movingColor=game.turn();
   const moved=game.move({from:moveUci.slice(0,2),to:moveUci.slice(2,4),promotion:moveUci[4]});
   if(!moved)return "";
-  const captured=moved.captured?pieceName(moved.captured):"";
+  const statements:string[]=[];
   const victim=actor==="opponent"?"your":"the opponent's";
-  const action:string[]=[];
-  if(moved.san.includes("#"))action.push("delivers checkmate");
-  else if(moved.san.includes("+"))action.push("gives check");
-  if(captured)action.push("captures "+victim+" "+captured+" on "+moved.to);
-  const targetColor=game.turn();
-  const threats:{square:string;piece:string;attackers:number;defenders:number}[]=[];
-  game.board().forEach((row,r)=>row.forEach((piece,file)=>{
-   if(!piece||piece.color!==targetColor||piece.type==="k")return;
-   const square=String.fromCharCode(97+file)+(8-r);
-   const attackers=legalAttackers(game.fen(),square,movingColor).length;
-   const defenders=legalAttackers(game.fen(),square,targetColor).length;
-   if(attackers>defenders)threats.push({square,piece:piece.type,attackers,defenders});
-  }));
-  const pieceValue=(piece:string)=>({q:9,r:5,b:3,n:3,p:1} as Record<string,number>)[piece]||0;
-  threats.sort((x,y)=>pieceValue(y.piece)-pieceValue(x.piece));
-  const threat=threats[0];
-  if(threat)action.push("attacks "+victim+" "+pieceName(threat.piece)+" on "+threat.square+(threat.defenders===0?" (currently undefended)":""));
-  if(action.length)return moved.san+" "+action.join(" and ")+".";
-  return moved.san+" does not give check or win material immediately; the engine's advantage comes from the resulting position.";
+  if(moved.san.includes("#"))statements.push("delivers checkmate");
+  else if(moved.san.includes("+"))statements.push("gives check");
+  if(moved.captured)statements.push("captures "+victim+" "+pieceName(moved.captured)+" on "+moved.to);
+  if(moved.promotion)statements.push("promotes to a "+pieceName(moved.promotion));
+  if(game.isCheckmate())return moved.san+" "+statements.join(" and ")+".";
+  const targets=tacticalTargets(game.fen(),movingColor);
+  const top=targets[0];
+  if(top)statements.push("creates a legal attack on "+victim+" "+pieceName(top.piece)+" at "+top.square+(top.defenders===0?", which is undefended":", with "+top.attackers+" attacker(s) against "+top.defenders+" defender(s)"));
+  const checks=game.moves({verbose:true}).filter(m=>m.san.includes("+")||m.san.includes("#"));
+  if(moved.san.includes("+")===false&&checks.length>0)statements.push("leaves the opponent facing "+checks.length+" legal checking continuation(s)");
+  return moved.san+(statements.length?" "+statements.join("; ")+".":" does not create an immediate check or profitable capture; its value is mainly positional.");
  }catch{return "";}
 }
 function explainReview(fen:string,move:string,review:MoveReview|undefined,label:string){
- if(!review){const impact=describeMoveImpact(fen,move,"you");return "Move "+moveSan(fen,move)+". "+(impact||"This move was played in the current position.")+" Stockfish comparison data is missing for this move. Run Analyze game again to calculate the best alternative and evaluation loss.";}
- const best=moveSan(fen,review.bestMove);
- const loss=(review.loss/100).toFixed(2);
+ const playedSan=moveSan(fen,move);
+ if(!review||!review.bestMove)return "Your move was "+playedSan+". Stockfish has not supplied a completed comparison for this move yet. Run Analyze game and wait for the review to finish.";
+ const bestSan=moveSan(fen,review.bestMove);
  const afterPlayed=new Chess(fen);
- afterPlayed.move({from:move.slice(0,2),to:move.slice(2,4),promotion:move[4]});
- const replyIndex=review.playedPv[0]===move?1:0;
- const replyUci=review.playedPv[replyIndex]||"";
- const reply=replyUci?moveSan(afterPlayed.fen(),replyUci):"";
+ const played=afterPlayed.move({from:move.slice(0,2),to:move.slice(2,4),promotion:move[4]});
+ if(!played)return "The recorded move could not be replayed from this position. Reload the PGN and analyse it again.";
+ const mover=fen.split(/\\s+/)[1] as "w"|"b";
+ const opponent=mover==="w"?"b":"w";
+ const replyUci=review.playedPv[0]===move?review.playedPv[1]||"":review.playedPv[0]||"";
  const replyImpact=replyUci?describeMoveImpact(afterPlayed.fen(),replyUci,"opponent"):"";
- const bestImpact=review.bestMove?describeMoveImpact(fen,review.bestMove,"you"):"";
- const serious=label==="Blunder"||label==="Mistake";
- const intro=label==="Blunder"?"Stockfish considers this a major error: the move gives up a substantial amount of position value.":label==="Mistake"?"This is a clear error: a stronger continuation was available and the opponent can now improve.":label==="Inaccuracy"?"This is playable, but it gives up some of the position's potential.":label==="Average"?"This is a reasonable move, although the engine finds a more precise option.":label==="Good"?"A sound move that keeps most of the position's value.":label==="Excellent"?"A strong move that closely matches the engine's preferred play.":label==="Best"?"You found the engine's top move.":"This move is being compared with Stockfish's top continuation.";
- const lines=[intro,"Your move: "+moveSan(fen,move)+". Best alternative: "+best+"."];
- if(replyImpact)lines.push("What your move allows: "+reply+" — "+replyImpact);
- else if(reply)lines.push("Stockfish's principal reply is "+reply+".");
- if(bestImpact)lines.push("Why the alternative is stronger: "+bestImpact);
- else lines.push("The engine prefers "+best+" after searching deeper continuations; its advantage may be positional rather than an immediate capture or check.");
- lines.push("Estimated evaluation difference: "+loss+" pawns at depth "+review.best.depth+".");
- if(serious&&!replyImpact)lines.push("The principal variation does not show a single immediate material loss. The problem is in the longer-term position or a later tactical sequence; compare the best and played continuations below.");
+ const bestImpact=describeMoveImpact(fen,review.bestMove,"you");
+ const beforeTargets=tacticalTargets(fen,opponent);
+ const afterTargets=tacticalTargets(afterPlayed.fen(),opponent);
+ const newTargets=afterTargets.filter(t=>!beforeTargets.some(old=>old.square===t.square&&old.piece===t.piece));
+ const bestPosition=new Chess(fen);
+ bestPosition.move({from:review.bestMove.slice(0,2),to:review.bestMove.slice(2,4),promotion:review.bestMove[4]});
+ const bestTargets=tacticalTargets(bestPosition.fen(),opponent);
+ const lostThreats=beforeTargets.filter(t=>!afterTargets.some(next=>next.square===t.square&&next.piece===t.piece));
+ const labelText=label==="Blunder"?"Major error":label==="Mistake"?"Mistake":label==="Inaccuracy"?"Inaccuracy":label==="Average"?"Playable, but not the most accurate":label==="Good"?"Good move":label==="Excellent"?"Strong move":label==="Best"?"Best move":label==="Brilliant"?"Brilliant move":"Move review";
+ const lines=[labelText+": "+playedSan+" was played. Stockfish's top choice was "+bestSan+"."];
+ if(played.san.includes("#"))lines.push("This move checkmates, so it is a decisive winning move; it must never be labelled a blunder.");
+ else if(played.san.includes("+"))lines.push("Your move gives check and forces the opponent to respond to the king threat.");
+ if(played.captured)lines.push("You captured a "+pieceName(played.captured)+" on "+played.to+".");
+ if(newTargets.length){
+  const t=newTargets[0];
+  lines.push("New tactical danger: your move allows the opponent to attack your "+pieceName(t.piece)+" on "+t.square+(t.defenders===0+", which is undefended.":", with "+t.attackers+" legal attacker(s) against "+t.defenders+" defender(s)."));
+ }else if(replyImpact)lines.push("The engine's strongest reply is "+replyImpact);
+ else if(replyUci)lines.push("The engine's strongest reply is "+moveSan(afterPlayed.fen(),replyUci)+".");
+ if(lostThreats.length){
+  const t=lostThreats[0];lines.push("Your move also leaves your "+pieceName(t.piece)+" on "+t.square+" exposed to "+t.attackers+" legal attacker(s) and only "+t.defenders+" defender(s)+.");
+ }
+ if(bestImpact)lines.push("Why "+bestSan+" is better: "+bestImpact);
+ else if(bestTargets.length){
+  const t=bestTargets[0];lines.push("The best move keeps pressure on the opponent's "+pieceName(t.piece)+" at "+t.square+".");
+ }else lines.push("The engine prefers "+bestSan+" because its deeper search evaluates the resulting position more favourably; the gain may be positional rather than an immediate capture.");
+ const lossText=(review.loss/100).toFixed(2);
+ lines.push("Estimated cost of the move: "+lossText+" pawns in engine score, with "+review.winLoss.toFixed(2)+" percentage points of expected-score loss at depth "+review.best.depth+".");
+ if(label==="Blunder"||label==="Mistake")lines.push("Training takeaway: before moving, check every forcing reply—checks, captures and direct attacks—then verify whether your moved piece or another valuable piece is left undefended.");
  return lines.join(" ");
 }
 
