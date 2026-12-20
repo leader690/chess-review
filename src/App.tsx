@@ -86,7 +86,7 @@ function pvToSan(fen:string,pv:string[]){
  }
  return out.join(" ");
 }
-function legalAttackers(fen:string,target:string,color:"w"|"b"){
+export function legalAttackers(fen:string,target:string,color:"w"|"b"){
  const fields=fen.split(/\s+/);fields[1]=color;
  try{
   const probe=new Chess(fields.join(" "));
@@ -97,7 +97,7 @@ function legalAttackers(fen:string,target:string,color:"w"|"b"){
   );
  }catch{return [];}
 }
-function threatsAfterMove(fen:string){
+export function threatsAfterMove(fen:string){
  const game=new Chess(fen),attacker=game.turn(),targets=attacker==="w"?"b":"w";
  const out:{from:string;to:string;piece:string;target:string;targetPiece:string;attackers:number;defenders:number}[]=[];
  game.board().forEach((row,r)=>row.forEach((piece,file)=>{
