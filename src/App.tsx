@@ -1,8 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
+import { openingBook, findOpening, getPositionBook } from "@chess-openings/eco.json";
 
 type Game = { id:string; pgn:string; white:string; black:string; date:string; result:string; speed:string };
-type Score = { cp:number; best:string; pv:string[]; depth:number };
+type Score = { cp:number; mate:number|null; best:string; pv:string[]; depth:number };
+type Opening = { name:string; eco:string; moves:string };
+let openingDataPromise:Promise<{data:any;positions:any}>|null=null;
+async function getOpeningData(){
+ if(!openingDataPromise) openingDataPromise=openingBook().then(data=>({data,positions:getPositionBook(data)})).catch(error=>{openingDataPromise=null;throw error;});
+ return openingDataPromise;
+}
+function whiteWinPercent(cp:number){const bounded=Math.max(-1200,Math.min(1200,cp));return 100/(1+Math.pow(10,-bounded/400));}
+function uci(move:any){return move.from+move.to+(move.promotion||"");}
 const STORE="chess-review-games-v1";
 const pieces:Record<string,string>={wk:"♔",wq:"♕",wr:"♖",wb:"♗",wn:"♘",wp:"♙",bk:"♚",bq:"♛",br:"♜",bb:"♝",bn:"♞",bp:"♟"};
 function fromPgn(pgn:string):Game {
@@ -14,32 +23,32 @@ function positions(pgn:string) {
  for(const san of sans){r.move(san);fens.push(r.fen());}
  return {fens,moves:sans};
 }
-function classifyMoves(pgn:string, sans:string[], scores:Score[]) {
+function classifyMoves(sans:string[],scores:Score[],bookMoves:boolean[],fens:string[]) {
  const replay=new Chess();
  return sans.map((san,i)=>{
-  const before=scores[i]?.cp??0;
-  const after=scores[i+1]?.cp??0;
-  const loss=Math.max(0,i%2===0?before-after:after-before);
+  const before=scores[i]?.cp??0, after=scores[i+1]?.cp??0;
+  const mover=replay.turn();
+  const loss=Math.max(0,mover==="w"?before-after:after-before);
   const move=replay.move(san);
   const opponent=move.color==="w"?"b":"w";
-  const uci=move.from+move.to+(move.promotion||"");
-  // Conservative "brilliant" heuristic: Stockfish's top move, negligible
-  // evaluation loss, and a non-pawn piece deliberately entering a square
-  // where enemy attackers outnumber friendly defenders.
-  const isSacrificial=move.piece!=="p"&&move.piece!=="k"&&
-   replay.isAttacked(move.to,opponent)&&
-   replay.attackers(move.to,opponent).length>replay.attackers(move.to,move.color).length;
-  if(isSacrificial&&scores[i]?.best===uci&&loss<=25)return "Brilliant";
-  if(loss<20)return "Best";
-  if(loss<50)return "Excellent";
-  if(loss<100)return "Good";
-  if(loss<180)return "Inaccuracy";
-  if(loss<300)return "Mistake";
+  const attacked=replay.attackers(move.to,opponent).length;
+  const defended=replay.attackers(move.to,move.color).length;
+  const value=({p:1,n:3,b:3,r:5,q:9,k:100} as Record<string,number>)[move.piece]||0;
+  const genuinelyLoose=attacked>defended && value>=3;
+  const isBrilliant=genuinelyLoose && scores[i]?.best===uci(move) && loss<=25;
+  if(bookMoves[i])return "Book";
+  if(isBrilliant)return "Brilliant";
+  if(loss<=10 && scores[i]?.best===uci(move))return "Best";
+  if(loss<=25)return "Excellent";
+  if(loss<=50)return "Good";
+  if(loss<=100)return "Average";
+  if(loss<=200)return "Inaccuracy";
+  if(loss<=400)return "Mistake";
   return "Blunder";
  });
 }
 function moveIcon(label:string) {
- return ({Brilliant:"✦",Blunder:"‼",Mistake:"!",Inaccuracy:"?!"} as Record<string,string>)[label]||"";
+ return ({Book:"📖",Brilliant:"✦",Best:"✓",Excellent:"★",Good:"＋",Average:"=",Blunder:"‼",Mistake:"!",Inaccuracy:"?!"} as Record<string,string>)[label]||"";
 }
 function App(){
  const [username,setUsername]=useState(""); const [games,setGames]=useState<Game[]>([]);
@@ -47,7 +56,7 @@ function App(){
  const [status,setStatus]=useState("Ready"); const [error,setError]=useState("");
  const [busy,setBusy]=useState(false); const [progress,setProgress]=useState(0);
  const [depth,setDepth]=useState(14); const [scores,setScores]=useState<Score[]>([]);
- const [labels,setLabels]=useState<string[]>([]); const [ply,setPly]=useState(0);
+ const [labels,setLabels]=useState<string[]>([]); const [openingAtPly,setOpeningAtPly]=useState<(Opening|null)[]>([]); const [ply,setPly]=useState(0);
  const [filter,setFilter]=useState(""); const [theme,setTheme]=useState("dark");
  const [archives,setArchives]=useState(0); const worker=useRef<Worker|null>(null);
  const cancel=useRef(false); const pending=useRef<((s:Score)=>void)|null>(null);
@@ -79,7 +88,7 @@ function App(){
  });
  const search=(fen:string)=>new Promise<Score>(resolve=>{
   if(!worker.current)throw new Error("Engine is not ready");
-  latest.current={cp:0,best:"",pv:[],depth:0};pending.current=resolve;
+  latest.current={cp:0,mate:null,best:"",pv:[],depth:0};pending.current=resolve;
   worker.current.postMessage("position fen "+fen);worker.current.postMessage("go depth "+depth);
  });
  const fetchGames=async()=>{
@@ -100,20 +109,20 @@ function App(){
   finally{setBusy(false);}
  };
  const load=(text:string)=>{
-  try{const g=fromPgn(text);setSelected(g);setPgn(text);setScores([]);setLabels([]);setPly(0);setGames(old=>[g,...old.filter(x=>x.pgn!==text)]);setError("");setStatus("Game loaded.");}
+  try{const g=fromPgn(text);setSelected(g);setPgn(text);setScores([]);setLabels([]);setOpeningAtPly([]);setPly(0);setGames(old=>[g,...old.filter(x=>x.pgn!==text)]);setError("");setStatus("Game loaded.");}
   catch(e){setError(e instanceof Error?e.message:"Invalid PGN");}
  };
  const analyze=async()=>{
   if(!gamePositions)return;cancel.current=false;setBusy(true);setError("");setScores([]);setLabels([]);setProgress(0);
   try{
-   await ensureEngine();const all:Score[]=[];
+   await ensureEngine();const all:Score[]=[];\n   let bookMoves:boolean[]=gamePositions.moves.map(()=>false);let openings:(Opening|null)[]=gamePositions.fens.map(()=>null);\n   try{setStatus("Loading ECO opening database…");const book=await getOpeningData();openings=gamePositions.fens.map(fen=>findOpening(book.data,fen,book.positions)||null);bookMoves=gamePositions.moves.map((_,i)=>!!openings[i+1]);setOpeningAtPly(openings);}catch{setStatus("Opening database unavailable; continuing engine analysis.");}
    for(let i=0;i<gamePositions.fens.length;i++){
     if(cancel.current)break;
     const raw=await search(gamePositions.fens[i]);const turn=gamePositions.fens[i].split(" ")[1];
     all.push({...raw,cp:turn==="w"?raw.cp:-raw.cp});setScores([...all]);setProgress(Math.round((i+1)/gamePositions.fens.length*100));
    }
    if(!cancel.current&&all.length===gamePositions.fens.length){
-    setLabels(classifyMoves(selected!.pgn,gamePositions.moves,all));
+    setLabels(classifyMoves(gamePositions.moves,all,bookMoves,gamePositions.fens));
     setStatus("Review complete — "+all.length+" positions analyzed.");
    }else setStatus("Analysis stopped. Start again to rerun.");
   }catch(e){setError(e instanceof Error?e.message:"Stockfish failed.");setStatus("Analysis failed");}
@@ -122,7 +131,7 @@ function App(){
  const filtered=games.filter(g=>(g.white+" "+g.black+" "+g.date).toLowerCase().includes(filter.toLowerCase()));
  const moveNames=gamePositions?.moves||[];
  const current=ply?moveNames[ply-1]:null;
- const evalNow=scores[ply];
+ const evalNow=scores[ply];\n const currentDetail=ply?gamePositions?.moveDetails[ply-1]:null;\n const currentLabel=ply?labels[ply-1]:null;\n const currentOpening=openingAtPly[ply]||null;\n const whitePercent=evalNow?whiteWinPercent(evalNow.cp):50;
  return <div className="app" data-theme={theme}>
  <header><div className="brand"><b>♞</b><div><h1>Chess Review</h1><p>Stockfish-powered game analysis</p></div></div><button onClick={()=>setTheme(theme==="dark"?"light":"dark")}>Toggle theme</button></header>
  <main><section className="hero"><small>YOUR PERSONAL CHESS LAB</small><h2>Understand every move.</h2><p>Import your Chess.com games or PGN. Analyze positions locally with Stockfish 19.</p></section>
@@ -130,14 +139,14 @@ function App(){
  <div className="panel"><h3>Chess.com import</h3><div className="row"><input value={username} onChange={e=>setUsername(e.target.value)} placeholder="Chess.com username" onKeyDown={e=>e.key==="Enter"&&fetchGames()}/><button className="primary" disabled={busy} onClick={fetchGames}>Fetch games</button></div><p className="muted">Reads public monthly archives. No password needed. {archives?archives+" archives found.":""}</p></div>
  <div className="panel"><h3>PGN import</h3><textarea value={pgn} onChange={e=>setPgn(e.target.value)} placeholder="Paste PGN here…"/><div className="row"><input type="file" accept=".pgn,text/plain" onChange={e=>e.target.files?.[0]?.text().then(load)}/><button className="primary" onClick={()=>load(pgn)}>Load PGN</button></div></div></section>
  {error&&<div className="error">{error}</div>}<div className="status">{status} {busy&&progress+"%"}</div>
- <section className="workspace"><div className="panel"><div className="players"><b>{selected?.white||"White"}</b><span>vs</span><b>{selected?.black||"Black"}</b></div><div className="boardWrap"><div className="evalBar"><div style={{height:evalNow?Math.max(2,Math.min(98,50+evalNow.cp/80))+"%":"50%"}}/></div><div className="board">{board?board.flatMap((row,r)=>row.map((sq,c)=>{const light=(r+c)%2===0;const last=!!current&&(current.includes(String.fromCharCode(97+c)+(8-r)));return <div key={r+"-"+c} className={"square "+(light?"light":"dark")+(last?" last":"")}>{sq&&<span className={sq.color==="w"?"whitePiece":"blackPiece"}>{pieces[sq.color+sq.type]}</span>}{c===0&&<i>{8-r}</i>}{r===7&&<em>{String.fromCharCode(97+c)}</em>}</div>})):<div className="empty">Load a game to begin</div>}</div></div>
- <div className="controls"><button onClick={()=>setPly(0)}>⏮</button><button onClick={()=>setPly(Math.max(0,ply-1))}>←</button><span>{ply} / {moveNames.length}</span><button onClick={()=>setPly(Math.min(moveNames.length,ply+1))}>→</button><button onClick={()=>setPly(moveNames.length)}>⏭</button></div><p className="muted">{evalNow?"Evaluation: "+(evalNow.cp/100).toFixed(2):"Engine evaluation appears after analysis."}</p></div>
+ <section className="workspace"><div className="panel"><div className="players"><b>{selected?.white||"White"}</b><span>vs</span><b>{selected?.black||"Black"}</b></div><div className="boardInsight">{current&&<><span className={"moveBadge "+(currentLabel||"").toLowerCase()}>{moveIcon(currentLabel||"")} {currentLabel||"Move"}</span><b>{currentDetail?.from} → {currentDetail?.to}</b>{currentOpening&&<small>{currentOpening.name} · {currentOpening.eco}</small>}</>}</div><div className="boardWrap"><div className="evalBar"><div style={{height:whitePercent+"%"}}/></div><div className="board">{board?board.flatMap((row,r)=>row.map((sq,c)=>{const light=(r+c)%2===0;const square=String.fromCharCode(97+c)+(8-r);const lastFrom=currentDetail?.from===square;const lastTo=currentDetail?.to===square;return <div key={r+"-"+c} className={"square "+(light?"light":"dark")+(lastFrom?" lastFrom":"")+(lastTo?" lastTo":"")}>{sq&&<span className={sq.color==="w"?"whitePiece":"blackPiece"}>{pieces[sq.color+sq.type]}</span>}{c===0&&<i>{8-r}</i>}{r===7&&<em>{String.fromCharCode(97+c)}</em>}</div>})):<div className="empty">Load a game to begin</div>}</div></div>
+ <div className="controls"><button onClick={()=>setPly(0)}>⏮</button><button onClick={()=>setPly(Math.max(0,ply-1))}>←</button><span>{ply} / {moveNames.length}</span><button onClick={()=>setPly(Math.min(moveNames.length,ply+1))}>→</button><button onClick={()=>setPly(moveNames.length)}>⏭</button></div><p className="muted">{evalNow?(evalNow.mate!==null?"Mate in "+Math.abs(evalNow.mate):(evalNow.cp/100).toFixed(2))+" (White perspective)":"Engine evaluation appears after analysis."}</p></div>
  <div className="panel"><h3>Game review</h3><div className="row"><label>Depth <select value={depth} onChange={e=>setDepth(Number(e.target.value))}><option value="10">10</option><option value="14">14</option><option value="18">18</option><option value="22">22</option><option value="26">26</option></select></label><button className="primary" disabled={!selected||busy} onClick={analyze}>Analyze game</button><button disabled={!busy} onClick={()=>{cancel.current=true;worker.current?.postMessage("stop");}}>Stop</button></div>{busy&&<div className="progress"><span style={{width:progress+"%"}}/></div>}
  <div className="moves">{moveNames.map((m,i)=><button key={i} className={ply===i+1?"active":""} onClick={()=>setPly(i+1)}>{Math.floor(i/2)+1}{i%2===0?".":"…"} {m} {labels[i]&&<span className={"moveBadge "+labels[i].toLowerCase()} title={labels[i]}>{moveIcon(labels[i])&&<i>{moveIcon(labels[i])}</i>}{labels[i]}</span>}</button>)}</div>
- <div className="moveLegend"><span className="brilliant">✦ Brilliant</span><span className="blunder">‼ Blunder</span><span className="mistake">! Mistake</span><span className="inaccuracy">?! Inaccuracy</span></div>
+ <div className="moveLegend"><span className="book">📖 Book</span><span className="brilliant">✦ Brilliant</span><span className="best">✓ Best</span><span className="excellent">★ Excellent</span><span className="good">＋ Good</span><span className="average">= Average</span><span className="blunder">‼ Blunder</span><span className="mistake">! Mistake</span><span className="inaccuracy">?! Inaccuracy</span></div>
  {current&&<div className="details"><b>Move {Math.ceil(ply/2)}: {current}</b>{scores[ply-1]?.best&&<p>Engine best move: {scores[ply-1].best}</p>}{scores[ply-1]?.pv?.length>0&&<p className="muted">Line: {scores[ply-1].pv.slice(0,8).join(" ")}</p>}</div>}
  <p className="muted">Move labels are evaluation-loss estimates, not Chess.com proprietary classifications.</p></div></section>
- <section className="panel library"><div className="row"><h3>Game library ({games.length})</h3><input value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Search players or dates"/></div>{filtered.length?filtered.map(g=><button className="game" key={g.id} onClick={()=>{setSelected(g);setPgn(g.pgn);setPly(0);setScores([]);setLabels([]);}}><b>{g.white} vs {g.black}</b><span>{g.date} · {g.speed} · {g.result}</span></button>):<p className="muted">No games yet. Fetch a username or import PGN.</p>}</section>
+ <section className="panel library"><div className="row"><h3>Game library ({games.length})</h3><input value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Search players or dates"/></div>{filtered.length?filtered.map(g=><button className="game" key={g.id} onClick={()=>{setSelected(g);setPgn(g.pgn);setPly(0);setScores([]);setLabels([]);setOpeningAtPly([]);}}><b>{g.white} vs {g.black}</b><span>{g.date} · {g.speed} · {g.result}</span></button>):<p className="muted">No games yet. Fetch a username or import PGN.</p>}</section>
  <footer>Reviews are not artificially capped. Analysis speed and maximum practical depth depend on your device. Chess.com accuracy is proprietary; this app reports its own engine-based estimates.</footer>
  </main></div>;
 }
