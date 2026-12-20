@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { Chess } from "chess.js";
-import { classifyMoves, describeMoveImpact, explainReview, isBrilliantMove, legalAttackers, threatsAfterMove } from "./App";
+import { chessComResult, classifyMoves, describeMoveImpact, explainReview, isBrilliantMove, legalAttackers, threatsAfterMove } from "./App";
+
+describe("Chess.com result mapping", () => {
+  it("preserves wins and draws instead of marking draws as unfinished", () => {
+    expect(chessComResult("win", "checkmated")).toBe("1-0");
+    expect(chessComResult("resigned", "win")).toBe("0-1");
+    expect(chessComResult("agreed", "agreed")).toBe("1/2-1/2");
+    expect(chessComResult("stalemate", "stalemate")).toBe("1/2-1/2");
+    expect(chessComResult("abandoned", "abandoned")).toBe("*");
+  });
+});
 
 describe("chess rules and PGN", () => {
   it("starts with 20 legal moves", () => {
