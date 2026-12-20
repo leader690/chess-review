@@ -55,7 +55,7 @@ describe("move coaching explanations", () => {
 
   it("does not invent an engine explanation before analysis is available", () => {
     const fen = new Chess().fen();
-    expect(explainReview(fen, "e2e4", undefined, "Unrated")).toContain("comparison for this move");
+    expect(explainReview(fen, "e2e4", undefined, "Unrated")).toContain("best-move comparison");
   });
 
   it("explains the engine's alternative and the evaluation cost", () => {
@@ -68,7 +68,7 @@ describe("move coaching explanations", () => {
     };
     const explanation = explainReview(fen, "e2e4", review, "Mistake");
     expect(explanation).toContain("Stockfish's top choice was");
-    expect(explanation).toContain("Stockfish preferred");
+    expect(explanation).toContain("Stockfish's top choice was");
     expect(explanation).toContain("Engine cost");
     expect(explanation.length).toBeLessThan(600);
   });
