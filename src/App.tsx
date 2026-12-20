@@ -256,12 +256,13 @@ function App(){
  const search=(fen:string,searchMove?:string)=>new Promise<Score>((resolve,reject)=>{
   if(!worker.current){reject(new Error("Engine is not ready. Run analysis again."));return;}
   latest.current={cp:0,mate:null,best:"",pv:[],depth:0};
-  const timeout=window.setTimeout(()=>{
+  let timeout:number;
+  const finish=(score:Score)=>{clearTimeout(timeout);resolve(score);};
+  timeout=window.setTimeout(()=>{
    if(pending.current===finish)pending.current=null;
    worker.current?.postMessage("stop");
    reject(new Error("Stockfish search timed out. Try a lower depth or run analysis again."));
   },120000);
-  const finish=(score:Score)=>{clearTimeout(timeout);resolve(score);};
   pending.current=finish;
   worker.current.postMessage("position fen "+fen);
   worker.current.postMessage("go depth "+depth+(searchMove?" searchmoves "+searchMove:""));
