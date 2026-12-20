@@ -160,7 +160,7 @@ export function describeMoveImpact(fen:string,moveUci:string,actor:"you"|"oppone
   return moved.san+(statements.length?" "+statements.join("; ")+".":" does not create an immediate check or profitable capture; its value is mainly positional.");
  }catch{return "";}
 }
-function explainReview(fen:string,move:string,review:MoveReview|undefined,label:string){
+export function explainReview(fen:string,move:string,review:MoveReview|undefined,label:string){
  const playedSan=moveSan(fen,move);
  if(!review||!review.bestMove)return "Your move was "+playedSan+". Stockfish has not supplied a completed comparison for this move yet. Run Analyze game and wait for the review to finish.";
  const bestSan=moveSan(fen,review.bestMove);
